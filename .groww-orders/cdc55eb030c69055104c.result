@@ -1,0 +1,1 @@
+{"reference":"cdc55eb030c69055104c","execution":"LIVE","state":"NOT_SUBMITTED","message":"Groww denied order submission, but confirmed your account token is valid. GA005: Request from unregistered IP address.. Check Groww's reported reason, Trading API subscription and order permissions. Your app session has been retained; no automatic order retry was made."}

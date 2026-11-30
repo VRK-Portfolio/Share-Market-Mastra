@@ -8,7 +8,7 @@ import type { PaperAccount, PaperInstruction, PaperLivePrice, PaperQuote } from 
 import { paperRiskPolicy, paperRiskReport, paperSuggestedQuantity } from "../../lib/market/paper-risk";
 import { CashStockPicker } from "./cash-stock-picker";
 import { FnoContractPicker } from "./fno-contract-picker";
-import type { FnoInstrument } from "../../lib/groww/instrument-schemas";
+import type { FnoInstrument } from "../../lib/upstox/instrument-schemas";
 import { paperSegment } from "../../lib/market/paper-instruments";
 import { paperDefaultProtection } from "../../lib/market/paper-orders";
 import { paperCharges, paperExecutionPrice, paperFeeDisclosure } from "../../lib/market/paper-costs";
@@ -219,7 +219,6 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
   return <form noValidate className="paper-order-form" aria-label="Paper order entry"
     onSubmit={(event) => { event.preventDefault(); void place("BUY"); }}>
     <h3 className="text-sm font-semibold">Place a paper order</h3>
-    <p className="mt-1 text-xs text-muted">Choose a {segment === "FNO" ? "contract" : "stock"}, set your quantity and practice a trade.</p>
     <div className="paper-form-grid mt-4">
       <div className="col-span-2 [&>.field-label]:min-w-0 [&>.field-label]:max-w-none">
       {segment === "FNO" ? <FnoContractPicker key={selection.exchange} exchange={selection.exchange}
@@ -246,7 +245,8 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
       <span className="text-muted">{selection.symbol ? `${selection.symbol} · ${selection.product === "MIS" ? "Intraday" : "Carry-forward"}` : `Choose a ${segment === "FNO" ? "contract" : "stock"} to see its live price`}</span>
       {selection.symbol && <span className="font-mono font-medium">{quote ? money(quote.price) : "Waiting for a fresh tick"}</span>}
     </div>
-    {contractType && <section aria-label="F&O action guide" className="mt-3 rounded-xl border border-accent/30 bg-accent/5 p-3 text-xs">
+    {contractType && <details aria-label="F&O action guide" className="workspace-details mt-3 text-xs">
+      <summary>Contract actions &amp; held units</summary>
       <h4 className="font-semibold">{contractType === "CE" ? "CE call: buying expresses a bullish view"
         : contractType === "PE" ? "PE put: buying expresses a bearish view" : "Futures: long or short exposure"}</h4>
       <p className="mt-2 text-muted">{option
@@ -257,7 +257,7 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
         : "Loading paper holdings before identifying open/close actions."}</p>
       {option && <p className="mt-2 text-muted">To profit on a bought option, its premium must rise enough to cover entry and exit costs. An index move alone is not enough: time decay and volatility can reduce both CE and PE premiums. The displayed price is premium per unit, not the strike or index value.</p>}
       <p className="mt-2 text-muted">These labels explain the order, not when to enter. Review the separate analysis on the trading page; no BUY/SELL recommendation or order is selected automatically.</p>
-    </section>}
+    </details>}
     <div className="paper-form-grid mt-4">
       <label className="field-label col-span-2">Order type<select aria-label="Paper order type" className="field mt-1 w-full" value={kind} onChange={(event) => setKind(event.target.value)}>
         <option value="MARKET">Market</option><option value="LIMIT">Limit (day)</option>
@@ -302,12 +302,14 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
               onClick={() => setStopEdit({ key: protectionKey, value: defaults.stopPrice.toFixed(2) })}>Use</button>
           </div>}
         </div>
-        <div className="col-span-2 text-[11px] leading-relaxed text-muted">
+        <details className="col-span-2 text-[11px] leading-relaxed text-muted">
+          <summary className="cursor-pointer">How suggested protection works</summary>
           <p>Suggested levels: {protectionSide === "BUY" ? "target +5%, stop -5%" : "target -5%, stop +5%"} from the {kind === "LIMIT" || kind === "GTT" ? "limit" : "fresh live"} price, rounded to the price tick. Type each price or click its Use button. Entered prices stay fixed as the reference changes.</p>
           {kind === "BRACKET" ? <p>Direction follows the existing position. SELL exits a long; BUY covers a short.</p>
             : <p>Set protection direction to match your intended Paper BUY/SELL action, then enter both prices. Review them in confirmation. Existing short-selling restrictions still apply.</p>}
           {!defaults && <p className="mt-1 text-warning">Suggested levels need a valid reference price{kind === "BRACKET" ? " and an existing position" : ""}, with positive, distinct prices after tick rounding. Wait for a live price or enter valid prices manually.</p>}
-        </div>
+        </details>
+        {!defaults && <p className="col-span-2 text-[11px] text-warning">Suggested levels unavailable. Wait for a fresh price or enter target and stop manually.</p>}
       </>}
     </div>
     {kind !== "BRACKET" && <div className="mt-4 rounded-xl border border-line p-3 text-xs" aria-label="Paper entry margin comparison">
@@ -324,8 +326,9 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
         <p className="mt-2 leading-relaxed text-muted">The stock price is the same for MIS and CNC on this exchange. New MIS entries use simulated 5x leverage; CNC uses full cash. Exits release saved collateral. This is not verified broker margin.</p>
       </details> : <p className="mt-3 text-[11px] text-muted">Futures reserve 100% of notional; option buys reserve 100% of premium, plus fees. No F&amp;O leverage or option writing. This is not actual broker margin.</p>}
     </div>}
-    {kind !== "BRACKET" && <section className="mt-4 rounded-xl border border-line p-3 text-xs" aria-label="Estimated paper charges">
-      <h3 className="font-semibold">Brokerage, taxes &amp; other charges</h3>
+    {previewError && <p role="alert" className="mt-3 text-xs text-negative">{previewError}</p>}
+    {kind !== "BRACKET" && <details className="workspace-details mt-4 text-xs" aria-label="Estimated paper charges">
+      <summary>Estimated charges {previewCharges && <span className="ml-2 font-mono">{money(previewCharges.total / 100)}</span>}</summary>
       <label className="mt-3 block text-muted">Charge preview side
         <select aria-label="Charge preview side" className="field mt-1 w-full" value={entrySide}
           onChange={event => setEntrySide(event.target.value === "SELL" ? "SELL" : "BUY")}>
@@ -341,15 +344,20 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
       </> : previewError ? <p role="alert" className="mt-3 text-negative">{previewError}</p>
         : <p className="mt-3 text-muted">Select a stock/contract and enter a valid quantity and price to see the breakdown.</p>}
       <p className="mt-3 text-[11px] leading-relaxed text-muted">{paperFeeDisclosure}</p>
-      <p className="mt-2 text-[11px] text-muted">Rates reviewed 18 Nov 2026. STT rounds to whole rupees per fill; other items round to paise. Delivery DP uses Rs20 before GST (Rs3.50 when sell value is below Rs100), per simulated sell fill. Brokerage is your flat-fee simulation policy, not Groww&apos;s equity pricing.</p>
+      <p className="mt-2 text-[11px] text-muted">Rates reviewed 18 Nov 2026. STT rounds to whole rupees per fill; other items round to paise. Delivery DP uses Rs20 before GST (Rs3.50 when sell value is below Rs100), per simulated sell fill. Brokerage is your flat-fee simulation policy, not Upstox&apos;s equity pricing.</p>
       <details className="mt-2 text-[11px] text-muted"><summary className="cursor-pointer">Fee sources</summary>
         <ul className="mt-2 space-y-1">{feeSources.filter(source => !source.label.includes("outdated")).map(source =>
           <li key={source.url}><a href={source.url} target="_blank" rel="noreferrer" className="text-accent underline">{source.label}</a></li>)}
           <li><a href="https://www.bseindia.com/static/investors/claim-against-defaulter" target="_blank" rel="noreferrer" className="text-accent underline">BSE IPF contribution</a></li>
         </ul>
       </details>
-    </section>}
-    <div className="mt-4 rounded-xl border border-warning/30 p-3 text-xs" aria-label="Paper entry risk policy">
+    </details>}
+    {risk && (risk.dailyLocked || risk.unprotected > 0) && <p role="status" className="mt-3 text-xs text-warning">
+      {risk.dailyLocked && "Daily loss guideline reached. "}{risk.unprotected} unprotected positions.
+    </p>}
+    {!!risk?.blockers.length && <p role="status" className="mt-2 text-xs text-warning">{risk.blockers.join(" ")} Advisory only.</p>}
+    <details className="workspace-details mt-4 text-xs" aria-label="Paper entry risk policy">
+      <summary>Risk budget &amp; optional position sizing</summary>
       <p className="font-medium">Entry guidance · information only · <Link href="/risk" className="text-accent underline">Risk &amp; performance</Link></p>
       <p className="mt-2 text-muted">Optional guidelines: per trade 0.5% of live equity · Daily loss 1.5% · Combined open risk 2% · Per-stock/underlying gross exposure 20% (not margin). These do not block entries.</p>
       <p className="mt-2">Live equity: {risk?.equity != null ? money(risk.equity / 100) : "Awaiting fresh prices"} · Trade risk budget: {risk?.equity != null ? money(risk.equity * paperRiskPolicy.perTrade / 100) : "--"}</p>
@@ -373,7 +381,8 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
       <p className="mt-2 leading-relaxed text-muted">Indicator, depth, timing and opening-range analysis is informational, not required for paper entry. Strategy history/depth is not fetched for order approval. Fresh execution prices, sufficient funds, valid contracts/lots/ticks, regular-session hours and the 15:20 MIS square-off cutoff remain enforced. Sector, news and market-breadth context are not integrated.</p>
       <p className="mt-2 text-warning">Browser-only protection: attached stops and scheduled square-offs cannot execute while closed, offline or suspended. Gaps can exceed the risk guideline.</p>
       <p className="mt-2 text-muted">New fills use flat Rs20 brokerage per executed order plus itemized estimated taxes/charges and 0.05% adverse slippage. Existing cost-free and V1 history is unchanged; live broker execution is unchanged.</p>
-    </div>
+    </details>
+    <p className="mt-3 text-[11px] text-warning">Browser-only exits require this terminal to stay open and connected.</p>
     {(protect || kind === "BRACKET") && <p className="mt-3 text-[11px] leading-relaxed text-muted">Long stop must be below target; the reverse applies to shorts. Attached entry protection covers the resulting position.</p>}
     <div className="sticky bottom-0 -mx-4 mt-4 border-t border-line bg-panel px-4 pb-4 pt-3" aria-label="Paper order actions" aria-busy={pending}>
     {pending ? <p role="status" className="mb-3 text-xs text-accent">Submitting or synchronizing the paper account. Waiting for server confirmation; do not submit again.</p>

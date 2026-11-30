@@ -1,9 +1,10 @@
+import { brokerMock } from "./upstox-fixtures.mjs";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, test } from "node:test";
 import { Collection, MongoClient, MongoServerError } from "mongodb";
-import { GET, POST } from "../src/app/api/groww/paper/route.ts";
-import { sessionCookie } from "../src/lib/groww/session.ts";
+import { GET, POST } from "../src/app/api/upstox/paper/route.ts";
+import { sessionCookie } from "../src/lib/upstox/session.ts";
 import { closePaperDatabase } from "../src/lib/paper/database.ts";
 import { paperAccountIdentity } from "../src/lib/paper/identity.ts";
 import { commandAlreadyApplied, paperStore } from "../src/lib/paper/store.ts";
@@ -13,7 +14,7 @@ import { paperTradeHistory } from "../src/lib/market/paper-history.ts";
 import { paperSignalChecks } from "../src/lib/paper/strict-signals.ts";
 import { paperRiskMarket } from "../src/lib/paper/risk-market.ts";
 
-const originalEnv = Object.fromEntries(["MONGODB_URI", "MONGODB_DB", "GROWW_SESSION_SECRET"].map((key) => [key, process.env[key]]));
+const originalEnv = Object.fromEntries(["MONGODB_URI", "MONGODB_DB", "UPSTOX_SESSION_SECRET"].map((key) => [key, process.env[key]]));
 let documents;
 let token;
 let now;
@@ -23,7 +24,7 @@ beforeEach((t) => {
   now = Date.parse("2026-11-17T11:30:00+05:30");
   process.env.MONGODB_URI = "mongodb://127.0.0.1:27017";
   process.env.MONGODB_DB = "stock_terminal_paper_test";
-  process.env.GROWW_SESSION_SECRET = randomBytes(32).toString("hex");
+  process.env.UPSTOX_SESSION_SECRET = randomBytes(32).toString("hex");
   t.mock.method(Date, "now", () => now);
   t.mock.method(console, "error", () => {});
   t.mock.method(paperSignalChecks, "approve", async () => {});
@@ -48,32 +49,32 @@ afterEach(async () => {
   }
 });
 function request(command, accessToken = token, headers = {}) {
-  return new Request("http://localhost/api/groww/paper", {
+  return new Request("http://localhost/api/upstox/paper", {
     method: command ? "POST" : "GET",
     headers: { ...(accessToken ? { cookie: sessionCookie(accessToken).split(";")[0] } : {}), ...headers },
     ...(command ? { body: JSON.stringify(command) } : {}),
   });
 }
-const hashOwner = (id) => createHash("sha256").update(`groww-paper:v1:${id}`).digest("hex");
+const hashOwner = (id) => createHash("sha256").update(`upstox-paper:v1:${id}`).digest("hex");
 const csv = [
-  "exchange,trading_symbol,groww_symbol,underlying_symbol,instrument_type,expiry_date,strike_price,lot_size,tick_size,segment",
+  "exchange,trading_symbol,upstox_symbol,underlying_symbol,instrument_type,expiry_date,strike_price,lot_size,tick_size,segment",
   "NSE,ADANIPORTS,NSE-ADANIPORTS,,EQ,,,1,0.01,CASH",
   "NSE,TEST99NOVFUT,NSE-TEST-23Nov99-FUT,TEST,FUT,2099-11-23,,10,0.05,FNO",
   "NSE,TEST99NOV100CE,NSE-TEST-23Nov99-100-CE,TEST,CE,2099-11-23,100,10,0.05,FNO",
 ].join("\n");
 function market(t, settings = {}) {
-  return t.mock.method(globalThis, "fetch", async (input, init) => {
+  return brokerMock(t, async (input, init) => {
     const url = new URL(input);
-    if (url.hostname === "growwapi-assets.groww.in") return new Response(csv);
-    if (url.pathname === "/v1/user/detail") {
+    if (url.hostname === "assets.upstox.com") return new Response(csv);
+    if (url.pathname === "/v2/user/profile") {
       if (settings.authStatus) return Response.json({ error: "Test provider denial" }, { status: settings.authStatus });
       return Response.json({ status: "SUCCESS", payload: settings.missingOwner ? {} : {
         vendor_user_id: settings.owner ?? "stable-test-user",
       } });
     }
-    if (url.pathname === "/v1/live-data/quote") {
+    if (url.pathname === "/v2/market-quote/quotes") {
       assert.equal(init.method, "GET");
-      assert.equal(url.searchParams.get("segment"), settings.segment ?? "CASH");
+      assert.equal(url.searchParams.get("instrument_key").split("|")[0], settings.segment === "FNO" ? "NSE_FO" : "NSE_EQ");
       return Response.json({ status: "SUCCESS", payload: {
         last_price: settings.price ?? 100, day_change: 0, day_change_perc: 0,
         ohlc: { open: 100, high: 200, low: 90, close: 100 }, volume: 1000,
@@ -355,7 +356,7 @@ test("missing/tampered authentication, cross-origin requests, client prices, bal
     assert.equal((await POST(request(trade(initial, extra)))).status, 400);
   }
   assert.equal((await load()).revision, 0);
-  assert.equal(upstream.mock.calls.filter((call) => new URL(call.arguments[0]).pathname === "/v1/live-data/quote").length, 0);
+  assert.equal(upstream.mock.calls.filter((call) => new URL(call.arguments[0]).pathname === "/v2/market-quote/quotes").length, 0);
 });
 
 test("F&O paper API uses verified contract metadata, full funding and shared cash without broker submission", async t => {
@@ -380,7 +381,7 @@ test("F&O paper API uses verified contract metadata, full funding and shared cas
   assert.equal(closed.status, 200);
   assert.equal((await closed.json()).account.positions.length, 0);
   assert.ok(upstream.mock.calls.filter(call => new URL(call.arguments[0]).pathname.includes("quote"))
-    .every(call => new URL(call.arguments[0]).searchParams.get("segment") === "FNO"));
+    .every(call => new URL(call.arguments[0]).searchParams.get("instrument_key").startsWith("NSE_FO|")));
 });
 
 test("F&O rejects fractional lots, wrong ticks, option writing, edited metadata and cross-segment signed prices atomically", async t => {
@@ -455,7 +456,7 @@ test("a server-signed live price fills despite stale REST data and remains idemp
   assert.equal(filled.account.fills[0].price, 12_507);
   assert.equal(filled.account.fills[0].quoteTime, now);
   assert.equal(filled.account.cash, 9_972_617);
-  assert.equal(upstream.mock.calls.filter((call) => new URL(call.arguments[0]).pathname === "/v1/live-data/quote").length, 0);
+  assert.equal(upstream.mock.calls.filter((call) => new URL(call.arguments[0]).pathname === "/v2/market-quote/quotes").length, 0);
   now += 60_001;
   assert.equal((await POST(request(command))).status, 200);
   assert.equal((await load()).account.fills.length, 1);
@@ -562,7 +563,7 @@ test("store compare-and-swap filters, persisted data validation and duplicate-cr
   await assert.rejects(() => paperStore.load(owner));
 });
 
-test("a Groww auth denial remains 401 and never returns another user's data or connection diagnostics", async (t) => {
+test("a Upstox auth denial remains 401 and never returns another user's data or connection diagnostics", async (t) => {
   market(t, { authStatus: 401 });
   const response = await GET(request());
   assert.equal(response.status, 401);

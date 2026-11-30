@@ -15,7 +15,7 @@ export const verdictObservationSchema = z.object({
 export type VerdictObservation = z.infer<typeof verdictObservationSchema>;
 
 export function verdictTimingContext(data: MarketAnalysis, mode: AnalysisMode) {
-  return JSON.stringify([data.exchange, data.segment ?? "CASH", data.symbol, data.instrument?.growwSymbol ?? null, mode, data.interval]);
+  return JSON.stringify([data.exchange, data.segment ?? "CASH", data.symbol, data.instrument?.instrumentKey ?? null, mode, data.interval]);
 }
 
 export function observeVerdict(previous: VerdictObservation | null, context: string, decision: TimedDecision,

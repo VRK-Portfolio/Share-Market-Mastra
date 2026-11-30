@@ -1,5 +1,5 @@
-import { fnoInstrumentSchema } from "../groww/instrument-schemas.ts";
-import type { FnoInstrument } from "../groww/instrument-schemas.ts";
+import { fnoInstrumentSchema } from "../upstox/instrument-schemas.ts";
+import type { FnoInstrument } from "../upstox/instrument-schemas.ts";
 import { regularMarketSession } from "./market-session.ts";
 
 type PricingInput = {

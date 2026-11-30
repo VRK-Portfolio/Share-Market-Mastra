@@ -43,11 +43,11 @@ function EntryCheck({ entry, additions, connected, onSessionExpired }: ReturnTyp
         symbol: entry.symbol, exchange: entry.exchange, product: entry.product,
         segment: paperSegment(entry), entryId: entry.id,
       });
-      const response = await fetch(`/api/groww/paper/entry-quality?${query}`, {
+      const response = await fetch(`/api/upstox/paper/entry-quality?${query}`, {
         cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(40_000)]),
       });
       if (controller.signal.aborted) return;
-      if (response.status === 401) { onSessionExpired(); setError("Reconnect Groww to check entry history."); return; }
+      if (response.status === 401) { onSessionExpired(); setError("Reconnect Upstox to check entry history."); return; }
       const body: unknown = await response.json();
       if (!response.ok) throw new Error(body && typeof body === "object" && "error" in body && typeof body.error === "string"
         ? body.error : "Historical entry assessment failed. Please retry.");
@@ -76,7 +76,7 @@ function EntryCheck({ entry, additions, connected, onSessionExpired }: ReturnTyp
     <button type="button" className="secondary-button mt-3 text-xs" disabled={!connected || busy} onClick={() => { void checkEntry(); }}>
       {busy ? "Checking historical entry..." : report ? "Recheck entry history" : "Check entry with history"}
     </button>
-    {!connected && <p className="mt-2 text-warning">Connect Groww to load historical data.</p>}
+    {!connected && <p className="mt-2 text-warning">Connect Upstox to load historical data.</p>}
     {error && <p role="alert" className="mt-2 text-negative">{error}</p>}
     {report && <div className="mt-3">
       <p className={`font-semibold ${report.verdict === "FAVOURABLE" ? "text-positive" : "text-warning"}`}>

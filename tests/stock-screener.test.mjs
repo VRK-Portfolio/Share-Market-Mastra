@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, test } from "node:test";
-import { GET as constituents } from "../src/app/api/groww/nifty100/route.ts";
-import { parseNifty100Csv } from "../src/lib/groww/nifty100.ts";
-import { nifty100Source } from "../src/lib/groww/nifty100-schemas.ts";
-import { sessionCookie } from "../src/lib/groww/session.ts";
+import { GET as constituents } from "../src/app/api/upstox/nifty100/route.ts";
+import { parseNifty100Csv } from "../src/lib/upstox/nifty100.ts";
+import { nifty100Source } from "../src/lib/upstox/nifty100-schemas.ts";
+import { sessionCookie } from "../src/lib/upstox/session.ts";
 import { closedSessionCandles } from "../src/lib/market/closed-candles.ts";
 import { calculateIndicators } from "../src/lib/market/indicators.ts";
 import { liveStockScreen, loadStockScreen, prepareStockScreen, requiredScreenerClose, screenerHistoryReady,
@@ -12,22 +12,22 @@ import { liveStockScreen, loadStockScreen, prepareStockScreen, requiredScreenerC
 
 const now = Date.parse("2026-11-17T11:00:00+05:30");
 let clock = now;
-const originalSecret = process.env.GROWW_SESSION_SECRET;
+const originalSecret = process.env.UPSTOX_SESSION_SECRET;
 beforeEach(t => {
   clock += 3_600_001;
   t.mock.method(Date, "now", () => clock);
-  process.env.GROWW_SESSION_SECRET = randomBytes(32).toString("hex");
+  process.env.UPSTOX_SESSION_SECRET = randomBytes(32).toString("hex");
 });
 afterEach(() => {
-  if (originalSecret === undefined) delete process.env.GROWW_SESSION_SECRET;
-  else process.env.GROWW_SESSION_SECRET = originalSecret;
+  if (originalSecret === undefined) delete process.env.UPSTOX_SESSION_SECRET;
+  else process.env.UPSTOX_SESSION_SECRET = originalSecret;
 });
 const csvHeader = "Company Name,Industry,Symbol,Series,ISIN Code";
 const csvRows = Array.from({ length: 100 }, (_, i) =>
   `${JSON.stringify(`Company ${i}, India`)},Financial Services,STOCK${i},EQ,INE${String(i).padStart(6, "0")}A01`);
 const csv = [csvHeader, ...csvRows].join("\r\n");
 function request(authenticated = true) {
-  return new Request("http://localhost/api/groww/nifty100", {
+  return new Request("http://localhost/api/upstox/nifty100", {
     headers: authenticated ? { cookie: sessionCookie("test-screener-token").split(";")[0] } : {},
   });
 }
@@ -105,7 +105,7 @@ test("both scan timeframes use the existing analysis API, exclude forming bars a
     const expected = closedSessionCandles(data.candles, interval, now);
     const forming = { ...data.candles.at(-1), time: now / 1000, close: 90000, high: 90001, low: 1 };
     const upstream = t.mock.method(globalThis, "fetch", async (url, options) => {
-      assert.equal(String(url), `/api/groww/analysis?symbol=STOCK0&exchange=NSE&segment=CASH&interval=${interval}`);
+      assert.equal(String(url), `/api/upstox/analysis?symbol=STOCK0&exchange=NSE&segment=CASH&interval=${interval}`);
       assert.equal(options.cache, "no-store");
       return Response.json({ ...data, candles: [...data.candles, forming], technical: { ...data.technical, rsi: 99 } });
     });

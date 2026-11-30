@@ -1,6 +1,6 @@
 import { regularMarketSession } from "./market-session.ts";
 import type { AnalysisMode, MarketAnalysis, Quote } from "./types.ts";
-import type { BenchmarkSnapshot } from "../groww/benchmark-schemas.ts";
+import type { BenchmarkSnapshot } from "../upstox/benchmark-schemas.ts";
 import { assessNewsSentiment } from "./news-sentiment.ts";
 import type { NewsSentiment } from "./news-sentiment.ts";
 

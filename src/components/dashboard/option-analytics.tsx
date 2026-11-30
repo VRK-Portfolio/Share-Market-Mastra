@@ -2,14 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { z } from "zod";
-import { fnoInstrumentSchema } from "../../lib/groww/instrument-schemas";
-import type { FnoInstrument } from "../../lib/groww/instrument-schemas";
-import { optionUnderlyingSnapshotSchema } from "../../lib/groww/option-analytics-schemas";
-import type { FeedSelection } from "../../lib/groww/live-schemas";
+import { fnoInstrumentSchema } from "../../lib/upstox/instrument-schemas";
+import type { FnoInstrument } from "../../lib/upstox/instrument-schemas";
+import { optionUnderlyingSnapshotSchema } from "../../lib/upstox/option-analytics-schemas";
+import type { FeedSelection } from "../../lib/upstox/live-schemas";
 import type { AnalysisMode, MarketAnalysis } from "../../lib/market/types";
 import { calculateOptionAnalytics } from "../../lib/market/option-analytics";
 import type { OptionAnalyticsInput } from "../../lib/market/option-analytics";
 import { calculateOptionVerdict } from "../../lib/market/option-verdict";
+import { calculateTechnicalVerdict } from "../../lib/market/technical-verdict";
 import { freshLivePrice, livePriceKey } from "../../lib/market/live-prices";
 import { optionStrikeMoneyness } from "../../lib/market/option-guide";
 import { useInstrumentPrices } from "./use-instrument-prices";
@@ -34,7 +35,7 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired }: {
   const [entry, setEntry] = useState("");
   const [lots, setLots] = useState("1");
   const [result, setResult] = useState<{ key: string; requestKey: string; data?: Snapshot; error?: string } | null>(null);
-  const key = JSON.stringify([instrument.exchange, instrument.growwSymbol]);
+  const key = JSON.stringify([instrument.exchange, instrument.instrumentKey]);
   const snapshotAt = data?.fetchedAt;
   const requestKey = JSON.stringify([key, snapshotAt, revision]);
   const current = result?.key === key ? result : null;
@@ -58,7 +59,7 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired }: {
     async function load() {
       try {
         const query = new URLSearchParams({ symbol: instrument.tradingSymbol, exchange: instrument.exchange });
-        const response = await fetch(`/api/groww/option-underlying?${query}`, {
+        const response = await fetch(`/api/upstox/option-underlying?${query}`, {
           cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]),
         });
         if (controller.signal.aborted) return;
@@ -92,7 +93,7 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired }: {
   let unavailable: string | null = null;
   try {
     if (!data || data.segment !== "FNO" || data.symbol !== instrument.tradingSymbol || data.exchange !== instrument.exchange ||
-      data.instrument?.growwSymbol !== instrument.growwSymbol) throw new Error("Waiting for the selected option quote.");
+      data.instrument?.instrumentKey !== instrument.instrumentKey) throw new Error("Waiting for the selected option quote.");
     if (!snapshot || spot === undefined) throw new Error("A verified underlying price is required. Load or retry the underlying feed.");
     modelInput = {
       instrument, now, premium: data.quote.price, premiumTime: data.quote.lastTradeTime,
@@ -104,7 +105,8 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired }: {
     unavailable = error instanceof Error ? error.message : "Option analytics could not be calculated.";
   }
   const verdict = data?.symbol === instrument.tradingSymbol && data.exchange === instrument.exchange &&
-    data.instrument?.growwSymbol === instrument.growwSymbol ? calculateOptionVerdict(data, mode, modelInput, now) : null;
+    data.instrument?.instrumentKey === instrument.instrumentKey ? calculateOptionVerdict(data, mode, modelInput, now) : null;
+  const balance = verdict && data ? calculateTechnicalVerdict(data, mode, now).directionalBalance : null;
   const inputStyle = "mt-1 w-full min-w-0 rounded-lg border border-line bg-inset px-2 py-2 font-mono text-xs";
   const greeks = analytics ? [
     { name: "Delta", value: analytics.delta, note: "Premium change per +Rs1 spot; CE positive, PE negative." },
@@ -116,8 +118,8 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired }: {
   return <section className="panel min-w-0 p-4" aria-labelledby="option-analytics-title">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
-        <h2 id="option-analytics-title" className="text-sm font-semibold">Option Greeks &amp; expiry POP</h2>
-        <p className="mt-1 text-[11px] text-muted">Selected {instrument.instrumentType} · hypothetical new BUY / long option only</p>
+        <h2 id="option-analytics-title" className="text-sm font-semibold">Option verdict &amp; expiry probability</h2>
+        <p className="mt-1 text-[11px] text-muted">{instrument.instrumentType} · long option · {mode}</p>
       </div>
       <button type="button" className="rounded-lg border border-line px-2 py-1 text-xs disabled:opacity-50" disabled={busy || !snapshotAt}
         onClick={() => { setRevision(value => value + 1); live.reconnect(); }}>{busy ? "Loading underlying..." : "Refresh underlying"}</button>
@@ -126,56 +128,30 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired }: {
       <span className="text-muted"> · {streamedSpot ? "stream" : "snapshot"} {asOf(spotTime)} IST · Option {money(data?.quote.price)} as of {asOf(data?.quote.lastTradeTime)} IST</span></p>
     {current?.error && <p role="alert" className="mt-2 break-words text-xs text-negative">Underlying snapshot: {current.error}</p>}
     {live.error && <div role="alert" className="mt-2 text-xs text-warning">{live.error} <button type="button" className="underline" onClick={live.reconnect}>Reconnect underlying</button></div>}
-    <section className="mt-3 rounded-xl border border-line p-3" aria-label="Expiry profit probability">
-      <h3 className="text-sm font-semibold">Expiry profit probability · model estimate</h3>
-      {analytics ? <>
-        <dl className="mt-3 grid grid-cols-2 gap-3">
-          <div>
-            <dt className="text-[11px] text-muted">Gross profit at expiry</dt>
-            <dd className="mt-1 font-mono text-2xl font-semibold text-positive">{decimal(analytics.pop * 100)}%</dd>
-          </div>
-          <div>
-            <dt className="text-[11px] text-muted">No gross profit at expiry</dt>
-            <dd className="mt-1 font-mono text-2xl font-semibold text-negative">{decimal((1 - analytics.pop) * 100)}%</dd>
-          </div>
-        </dl>
-        <p className="mt-3 text-xs">
-          Hold the hypothetical long {instrument.instrumentType} until {instrument.expiry} at 15:30 IST ({decimal(analytics.days)} calendar days).
-          {" "}Entry premium / unit: {money(entry.trim() ? numeric(entry) : data?.quote.price)}
-          {" "}· {entry.trim() ? "manual hypothetical entry" : "current LTP entry"}.
-        </p>
-        <p className="mt-2 text-xs">{analytics.breakeven === null
-          ? "No positive underlying expiry price produces gross profit at this entry premium."
-          : `Gross profit requires underlying spot ${instrument.instrumentType === "CE" ? "above" : "below"} ${money(analytics.breakeven)} at expiry.`}</p>
-        <p className="mt-2 text-[11px] text-muted">
-          No gross profit includes loss or breakeven, not necessarily losing the entire premium.
-          These are risk-neutral Black-Scholes-Merton estimates, not validated real-world win odds, bullish/bearish percentages or the chance of hitting an intraday target.
-          {iv.trim() && " Uses your hypothetical IV override."}
-        </p>
-      </> : <p role="status" className="mt-2 text-xs text-warning">
-        Expiry probabilities unavailable: {unavailable ?? "Waiting for verified option and underlying prices."}
-      </p>}
-      <p className="mt-2 text-[11px] text-warning">
-        Before all brokerage, taxes, slippage and settlement costs. Net profit probability is not calculated.
-        A high model probability does not override HOLD or approve an entry.
-      </p>
-    </section>
     {data && verdict && <section className="mt-3 rounded-xl border border-line p-3" aria-label="Option-aware verdict">
       <div className="grid grid-cols-2 gap-3">
-        <div><p className="text-[11px] text-muted">Technical only · unchanged</p><p className="mt-1 font-semibold">{verdict.technicalDecision}</p></div>
         <div><p className="text-[11px] text-muted">Option-aware · {mode}</p>
-          <h3 className={`mt-1 text-lg font-semibold ${verdict.decision === "BUY" ? "text-positive" : verdict.exitOnly ? "text-negative" : "text-warning"}`}>
+          <h3 className={`mt-1 break-words text-3xl font-semibold tracking-tight ${verdict.decision === "BUY" ? "text-positive" : verdict.exitOnly ? "text-negative" : "text-warning"}`}>
             {verdict.exitOnly ? "SELL / EXIT ONLY" : verdict.decision === "BUY" ? "BUY CANDIDATE" : "HOLD"}
           </h3></div>
+        <div className="text-right"><p className="text-[11px] text-muted">Technical signal</p><p className="mt-1 font-semibold">{verdict.technicalDecision}</p></div>
       </div>
+      {balance && <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold" aria-label="Option directional balance">
+        <span className="text-positive">Bullish {decimal(balance.bullishPercent)}%</span>
+        <span className="text-negative">Bearish {decimal(balance.bearishPercent)}%</span>
+        <span className="text-muted">Neutral {decimal(balance.neutralPercent)}%</span>
+        {balance.unavailablePercent > 0 && <span className="text-warning">Unavailable {decimal(balance.unavailablePercent)}%</span>}
+        <span className="w-full text-[10px] font-normal text-muted">Indicator balance, not win odds.</span>
+      </div>}
       <VerdictDuration kind="option" context={verdictTimingContext(data, mode)} decision={verdict.dataReady ? verdict.decision : null} />
-      <p role="status" className="mt-2 break-words text-xs">{verdict.summary}</p>
+      {!verdict.dataReady && <p role="status" className="mt-2 break-words text-xs text-warning">{verdict.summary}</p>}
       {verdict.horizonAt !== null && <p className="mt-2 text-[11px] text-muted">
         Horizon: {mode === "MIS" ? "remaining regular session" : "next 24 calendar hours"}, capped at expiry · through {new Date(verdict.horizonAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST.
         Technical target 1 {money(verdict.target)} · stop {money(verdict.stopLoss)}.
       </p>}
       <details className="mt-2 text-xs">
         <summary className="cursor-pointer">Why this option-aware verdict?</summary>
+        <p className="mt-2">{verdict.summary}</p>
         <ul className="mt-2 space-y-2">{verdict.checks.map(check => <li key={check.label}>
           <p className={check.status === "PASS" ? "text-positive" : "text-warning"}>{check.status} · {check.label}</p>
           <p className="mt-1 text-[11px] text-muted">{check.detail}</p>
@@ -188,9 +164,37 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired }: {
         </table></div>}
         <p className="mt-2 text-[11px] text-muted">Full BSM repricing incorporates delta/gamma, theta, vega and rho, rather than directional votes from individual Greeks. Spot scenarios use spot × exp(±IV × sqrt(calendar horizon / 365)); they are hypothetical moves, not forecasts or calibrated win probabilities. Each IV/rate stress includes time decay and is tested separately, not as a combined shock. The adverse-spot row shows stop exposure but does not veto a planned stop.</p>
         <p className="mt-2 text-[11px] text-muted">BUY requires technical BUY, a market-consistent model, favorable-spot premium reaching target 1 and unchanged-spot/time, IV-down and adverse-rate premiums staying above the existing stop. MIS new-entry guidance ends at 15:20 IST. NRML uses 24 hours, not the entire expiry lifetime. All scenario prices and levels are gross of costs.</p>
+        <p className="mt-2 text-[11px] text-muted">Live LTP and the current model assumptions drive this separate verdict; edited entry cost/lots do not. Expiry POP is context, not an intraday win rate or a directional vote. Advisory only: this does not change the technical verdict, AI opinion, reference levels, paper-order permissions or existing-position exits.</p>
       </details>
-      <p className="mt-2 text-[11px] text-muted">Live LTP and the current model assumptions drive this separate verdict; edited entry cost/lots do not. Expiry POP is context, not an intraday win rate or a directional vote. Advisory only: this does not change the technical verdict, AI opinion, reference levels, paper-order permissions or existing-position exits.</p>
     </section>}
+    <section className="mt-3 rounded-xl border border-line p-3" aria-label="Expiry profit probability">
+      <h3 className="text-sm font-semibold">Expiry profit probability</h3>
+      {analytics ? <>
+        <dl className="mt-3 grid grid-cols-2 gap-3">
+          <div><dt className="text-[11px] text-muted">Gross profit</dt>
+            <dd className="mt-1 font-mono text-2xl font-semibold text-positive">{decimal(analytics.pop * 100)}%</dd></div>
+          <div><dt className="text-[11px] text-muted">No gross profit</dt>
+            <dd className="mt-1 font-mono text-2xl font-semibold text-negative">{decimal((1 - analytics.pop) * 100)}%</dd></div>
+        </dl>
+        <p className="mt-2 text-[11px] text-warning">Risk-neutral model estimate, not real-world win odds. Before all costs.</p>
+        <details className="mt-3 text-xs">
+          <summary className="cursor-pointer text-muted">Entry, breakeven &amp; probability assumptions</summary>
+          <p className="mt-3">
+            Hypothetical long {instrument.instrumentType} through {instrument.expiry} at 15:30 IST ({decimal(analytics.days)} calendar days).
+            {" "}Entry / unit: {money(entry.trim() ? numeric(entry) : data?.quote.price)} · {entry.trim() ? "manual entry" : "current LTP"}.
+          </p>
+          <p className="mt-2">{analytics.breakeven === null
+            ? "No positive underlying expiry price produces gross profit at this entry premium."
+            : `Gross profit requires underlying spot ${instrument.instrumentType === "CE" ? "above" : "below"} ${money(analytics.breakeven)} at expiry.`}</p>
+          <p className="mt-2 text-[11px] text-muted">No gross profit includes loss or breakeven, not necessarily the entire premium. Risk-neutral Black-Scholes-Merton estimates are not validated win odds, bullish/bearish percentages or the chance of hitting an intraday target.{iv.trim() && " Uses your IV override."}</p>
+        </details>
+      </> : <p role="status" className="mt-2 text-xs text-warning">
+        Unavailable: {unavailable ?? "Waiting for verified option and underlying prices."}
+      </p>}
+      <p className="mt-2 text-[11px] text-muted">Probability does not override the entry verdict.</p>
+    </section>
+    <details className="workspace-details mt-3">
+    <summary>Model inputs, Greeks &amp; scenarios</summary>
     <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
       <label className="min-w-0 text-[11px] text-muted">Annual rate (%)<input className={inputStyle} type="number" step="0.1" min="-20" max="50" value={rate} onChange={event => setRate(event.target.value)} /></label>
       <label className="min-w-0 text-[11px] text-muted">Dividend yield (%)<input className={inputStyle} type="number" step="0.1" min="0" max="50" value={dividend} onChange={event => setDividend(event.target.value)} /></label>
@@ -234,9 +238,10 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired }: {
         <p className="mt-2 text-muted">A CE generally benefits from rising spot; a PE from falling spot. Positive gamma can accelerate the move; theta can erode premium even when direction is right. Vega and rho measure sensitivity, not BUY/SELL instructions. Selling an owned option closes exposure; this is not an option-writing POP or an existing-position P&amp;L calculator.</p>
       </details>
     </>}
-    <p className="mt-3 text-[11px] leading-relaxed text-warning">POP and breakeven are gross, before Rs20/order brokerage, taxes, slippage, financing or exercise/physical-settlement costs. Net-of-cost POP is not calculated. Not a real-world win rate or a recommendation; Greeks alone never mean BUY or SELL.</p>
+    </details>
     <details className="mt-2 text-[11px] leading-relaxed text-muted">
       <summary className="cursor-pointer">Model, live inputs &amp; limitations</summary>
+      <p className="mt-2 text-warning">POP and breakeven are gross, before Rs20/order brokerage, taxes, slippage, financing or exercise/physical-settlement costs. Net-of-cost POP is not calculated. Not a real-world win rate or a recommendation; Greeks alone never mean BUY or SELL.</p>
       <p className="mt-2">European Black-Scholes-Merton with continuous rate/dividend yield, constant IV and lognormal spot. Theta is per calendar day; vega/rho per +1 percentage point. All sensitivities are for a long option, holding other inputs fixed. Greeks are estimates, not broker values. POP integrates expiry payoff beyond the entry-premium breakeven under the risk-neutral model, not delta or the historical technical win rate.</p>
       <p className="mt-2">IV is solved from the current premium/spot within 0.01%-500% unless overridden. Broker IV remains raw in the indicator snapshot because its unit convention is unverified. Underlying symbols are verified against the catalog, including stock options and known index aliases; no futures price is substituted for spot. Prices must be from today, within 60 seconds and at most 30 seconds apart. Missing/stale/unidentifiable data shows unavailable, not zero.</p>
       <p className="mt-2">Streaming premium/spot and the one-second clock recalculate locally, with no API/LLM call per tick. Underlying snapshots refresh with the option snapshot or the button; OI, volume, raw broker IV and candle indicators remain snapshots. No volatility smile, jumps, discrete dividends, expiry-day exercise/settlement taxes or delivery funding is modeled. Greeks near expiry can change sharply; actual net P&amp;L belongs in paper history.</p>

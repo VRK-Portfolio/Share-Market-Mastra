@@ -31,7 +31,7 @@ function saved(bias = "BULLISH", data = analysis(bias)) {
 }
 function observation(alert, price, tradeTime = now + 1000) {
   return { symbol: alert.symbol, exchange: alert.exchange, segment: alert.segment,
-    growwSymbol: alert.growwSymbol, price, tradeTime };
+    instrumentKey: alert.instrumentKey, price, tradeTime };
 }
 function storage(raw = null) {
   let value = raw;
@@ -113,7 +113,7 @@ test("price monitoring ignores other symbols/exchanges/segments, pre-save ticks 
   const alerts = saved();
   const tick = observation(alerts[0], 110);
   for (const changed of [
-    { symbol: "TCS" }, { exchange: "BSE" }, { segment: "FNO", growwSymbol: "NSE-TEST-FUT" },
+    { symbol: "TCS" }, { exchange: "BSE" }, { segment: "FNO", instrumentKey: "NSE-TEST-FUT" },
     { tradeTime: now - 1 }, { tradeTime: now + 10_000 },
   ]) assert.equal(completeScenarioAlerts(alerts, now + 1000, { ...tick, ...changed }), alerts);
   assert.equal(completeScenarioAlerts(alerts, now + 62_000, tick), alerts);
@@ -122,12 +122,12 @@ test("price monitoring ignores other symbols/exchanges/segments, pre-save ticks 
 test("F&O alerts retain exact contract identity rather than watching the underlying or another contract", () => {
   const data = analysis();
   data.segment = "FNO";
-  data.instrument = { tradingSymbol: data.symbol, growwSymbol: "NSE-TEST-23Nov26-FUT", exchange: "NSE",
+  data.instrument = { tradingSymbol: data.symbol, instrumentKey: "NSE-TEST-23Nov26-FUT", exchange: "NSE",
     underlying: "RELIANCE", instrumentType: "FUT", expiry: "2026-11-23", strikePrice: null, lotSize: 50, tickSize: 0.1 };
   const alerts = saved("BULLISH", data);
-  assert.equal(alerts[0].growwSymbol, data.instrument.growwSymbol);
+  assert.equal(alerts[0].instrumentKey, data.instrument.instrumentKey);
   assert.equal(completeScenarioAlerts(alerts, now + 1000, {
-    ...observation(alerts[0], 110), growwSymbol: "NSE-TEST-30Nov26-FUT",
+    ...observation(alerts[0], 110), instrumentKey: "NSE-TEST-30Nov26-FUT",
   }), alerts);
   assert.equal(completeScenarioAlerts(alerts, now + 1000, observation(alerts[0], 110))[0].completion.reason, "PRICE");
 });

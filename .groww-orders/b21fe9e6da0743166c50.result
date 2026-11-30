@@ -1,0 +1,1 @@
+{"reference":"b21fe9e6da0743166c50","execution":"LIVE","state":"NOT_SUBMITTED","message":"Groww denied order submission, but confirmed your account token is valid. GA005: Your registered IPs are currently inactive.. Check Groww's reported reason, Trading API subscription and order permissions. Your app session has been retained; no automatic order retry was made."}

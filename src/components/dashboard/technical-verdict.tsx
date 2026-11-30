@@ -14,10 +14,11 @@ import type { FifteenMinuteHistory } from "../../lib/market/fifteen-minute-outlo
 import { VerdictDuration } from "./verdict-duration";
 import { verdictTimingContext } from "../../lib/market/verdict-duration";
 
-export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, forecastLoading, forecastError, onSessionExpired }: {
+export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, forecastLoading, forecastError, onSessionExpired, paper = false }: {
   data: MarketAnalysis; mode: AnalysisMode; onSessionExpired: () => void;
   forecastData: MarketAnalysis | null; forecastLoading: boolean; forecastError?: string;
   forecastHistory: FifteenMinuteHistory | null;
+  paper?: boolean;
 }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -33,12 +34,12 @@ export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, fo
   const priceSubject = data.instrument?.instrumentType === "CE" || data.instrument?.instrumentType === "PE"
     ? "Option premium" : "Price";
   const timing = (data.segment ?? "CASH") === "CASH" ? calculateEntryTiming(data, verdict, now) : null;
-  const action = verdict.exitOnly ? "EXIT / AVOID" : verdict.decision === "HOLD" || timing?.status === "WAIT" ? "WAIT" : verdict.decision;
+  const action = verdict.exitOnly ? "EXIT / AVOID" : timing?.status === "WAIT" && verdict.decision !== "HOLD" ? "WAIT" : verdict.decision;
   const tone = action === "BUY" ? "text-positive" : action === "SELL" ? "text-negative" : "text-warning";
   return <section className="panel p-4" aria-labelledby="technical-verdict-title">
     <div className="flex items-start justify-between gap-3">
       <div>
-        <p className="eyebrow">Trend-rule decision</p>
+        <p className="eyebrow">{paper ? "Paper trade verdict" : "Technical verdict"}</p>
         <h2 id="technical-verdict-title" className={`mt-1 text-3xl font-semibold tracking-tight ${tone}`}>{action}</h2>
       </div>
       <div className="text-right text-[11px] text-muted">
@@ -48,14 +49,14 @@ export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, fo
       </div>
     </div>
     <VerdictDuration kind="technical" context={verdictTimingContext(data, mode)} decision={verdict.dataReady ? verdict.decision : null} />
-    <p role="status" className="mt-3 text-xs leading-relaxed">{verdict.exitOnly
+    {(verdict.exitOnly || action === "WAIT" || !verdict.dataReady) && <p role="status" className="mt-3 text-xs text-warning">{verdict.exitOnly
       ? "Bearish setup: exit an existing long or avoid entry. Do not open a new short."
       : action === "WAIT" && verdict.decision !== "HOLD"
         ? "The rule signal has a reference plan, but entry timing is not cleared."
-        : verdict.summary}</p>
+        : verdict.reasons[0] ?? verdict.summary}</p>}
     <div className="mt-4">
       <div className="mb-3 rounded-xl border border-line p-3" aria-label="Directional bias and signal percentages">
-        <p className="text-[11px] text-muted">Directional bias · separate from entry approval</p>
+        <p className="text-[11px] text-muted">Directional balance · not win odds</p>
         <p className={`mt-1 text-lg font-semibold ${balance.bias === "BULLISH" ? "text-positive" : balance.bias === "BEARISH" ? "text-negative" : "text-warning"}`}>
           {balance.bias}
         </p>
@@ -70,13 +71,18 @@ export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, fo
             ? `${movement.direction} (${movement.changePercent > 0 ? "+" : ""}${decimal(movement.changePercent)}%)`
             : "UNAVAILABLE"}
         </p>
-        <p className={`mt-2 text-[11px] ${verdict.dataReady ? "text-muted" : "text-warning"}`}>
+        <details className="mt-2 text-[11px]">
+        <summary className="cursor-pointer text-muted">What these percentages mean</summary>
+        <p className={`mt-2 ${verdict.dataReady ? "text-muted" : "text-warning"}`}>
           {verdict.dataReady
             ? "Percentages are shares of required indicator checks, not win probabilities. A directional bias or rising price can still have a HOLD entry decision."
             : "Snapshot percentages and price movement only; data checks failed, so no current directional bias is confirmed."}
           {priceSubject === "Option premium" && " Direction refers to this contract's premium, not the underlying index."}
         </p>
+        </details>
       </div>
+      <details className="text-xs">
+      <summary className="cursor-pointer font-medium">Indicator agreement</summary>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-semibold">Signal agreement</h3>
         <p className="text-[10px] text-muted">Bullish {bullish}/{verdict.directionalSignals.length} · Bearish {bearish}/{verdict.directionalSignals.length}</p>
@@ -90,6 +96,7 @@ export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, fo
       <p className={`mt-2 text-[11px] ${verdict.dataReady ? "text-muted" : "text-warning"}`}>{verdict.dataReady
         ? "Data checks passed. All directional rules must agree."
         : verdict.reasons[0] ?? "Data checks failed. Refresh market data."}</p>
+      </details>
     </div>
     <div className="my-4 border-y border-line py-3" aria-label="Reference risk plan">
     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -109,11 +116,14 @@ export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, fo
       </div>)}
     </dl>}
     </div>
-    <FifteenMinuteOutlook analysis={forecastData} history={forecastHistory}
+    <FifteenMinuteOutlook analysis={forecastData} history={forecastHistory} compact
       plan={data.interval === "15minute" ? verdict : null} now={now} loading={forecastLoading} error={forecastError} />
-    {timing && <EntryTiming timing={timing} now={now} />}
+    {timing && <details className="workspace-details mt-3">
+      <summary>Entry timing checks</summary><EntryTiming timing={timing} now={now} />
+    </details>}
     <details className="mt-3 text-xs" aria-label="Decision checks">
       <summary className="cursor-pointer font-medium">Why this decision? · {verdict.reasons.length} checks</summary>
+      <p className="mt-2 text-xs">{verdict.summary}</p>
       <p className={`mt-2 text-xs ${verdict.dataReady ? "text-positive" : "text-warning"}`}>{verdict.dataReady
         ? "Data quality and freshness checks passed." : "Data quality or freshness checks failed; signal agreement cannot override them."}</p>
       <p className="mt-2 text-xs text-muted">Bullish {bullish}/{verdict.directionalSignals.length} · Bearish {bearish}/{verdict.directionalSignals.length}. All checks must agree; these counts are not a profit probability. ATR sizes risk and is not a directional vote.</p>
@@ -137,11 +147,11 @@ export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, fo
             </>}
       <details className="mt-3 text-xs text-muted"><summary className="cursor-pointer">Range assumptions - not guaranteed prices</summary><p className="mt-2">Heuristic continuation ranges, not guaranteed prices, calibrated confidence intervals or the 2R/3R trade targets. At 15 minutes: bullish range = price - 0.5xATR to price + ATR; bearish is the inverse; neutral is +/-ATR. At 30 minutes distances scale by sqrt(2). Ranges can be exceeded. No model calls or orders are triggered.</p></details>
     </details>
-    <details className="workspace-details mt-3">
+    {!paper && <details className="workspace-details mt-3">
     <summary>Review order &amp; position size</summary>
     <OrderReview key={`${data.fetchedAt}:${mode}`} recommendation={verdict} onSessionExpired={onSessionExpired} />
     <TradeCalculator result={verdict} source="TECHNICAL" />
-    </details>
-    <p className="mt-3 text-[10px] text-muted">Not a profit forecast. Orders, stops &amp; targets are never placed automatically.</p>
+    </details>}
+    <p className="mt-3 text-[10px] text-muted">{paper ? "Advisory only. Paper orders still require your confirmation." : "Advisory only. No automatic orders."}</p>
   </section>;
 }

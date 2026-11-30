@@ -32,8 +32,9 @@ export function paperCharges(notional: number, selection: PaperFeeSelection, sid
   if (!defaults) throw new Error("Paper charges require a matching exchange, product and verified contract.");
   const ipftPercent = selection.exchange === "BSE" ? paperCostModel.bseIpftPercent : defaults.ipftPercent;
   if (ipftPercent === null) throw new Error("The paper IPF/IPFT rate is unavailable for this exchange.");
+  // Preserve V2's simulated DP rule independently of current broker defaults.
   const fees = executionFees(plan, {
-    ...defaults, brokerageOverride: paperCostModel.brokerage,
+    ...defaults, dpSmall: 3.5, brokerageOverride: paperCostModel.brokerage,
     ipftPercent,
   }, 1, notional / 100, side);
   return paperChargesSchema.parse({

@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { feedInstrumentSchema } from "../groww/live-schemas.ts";
-import { sessionKey } from "../groww/session.ts";
+import { feedInstrumentSchema } from "../upstox/live-schemas.ts";
+import { sessionKey } from "../upstox/session.ts";
 
 const executionQuoteSchema = feedInstrumentSchema.pick({ symbol: true, exchange: true }).extend({
   segment: z.enum(["CASH", "FNO"]), price: z.number().finite().positive(),

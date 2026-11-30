@@ -1,8 +1,9 @@
+import { brokerMock } from "./upstox-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, test } from "node:test";
-import { POST } from "../src/app/api/groww/sentiment/route.ts";
-import { sessionCookie } from "../src/lib/groww/session.ts";
+import { POST } from "../src/app/api/upstox/sentiment/route.ts";
+import { sessionCookie } from "../src/lib/upstox/session.ts";
 import { fetchCompanyNews, selectCompanyHeadlines } from "../src/lib/market/company-news.ts";
 import {
   assessNewsSentiment, combineHeadlineClassifications, headlineBalance, newsSentimentSchema,
@@ -11,12 +12,12 @@ import { newsSentimentAgent } from "../src/mastra/agents/news-sentiment-agent.ts
 
 const now = Date.parse("2026-11-17T11:00:00+05:30");
 const selection = { symbol: "ADANIPORTS", exchange: "NSE" };
-const token = "private-groww-token-not-for-news";
+const token = "private-upstox-token-not-for-news";
 const newsKey = "test-gnews-key-not-for-model";
-const names = ["GROWW_SESSION_SECRET", "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY", "GNEWS_API_KEY"];
+const names = ["UPSTOX_SESSION_SECRET", "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY", "GNEWS_API_KEY"];
 const original = Object.fromEntries(names.map((name) => [name, process.env[name]]));
 beforeEach(() => {
-  process.env.GROWW_SESSION_SECRET = randomBytes(32).toString("hex");
+  process.env.UPSTOX_SESSION_SECRET = randomBytes(32).toString("hex");
   process.env.GNEWS_API_KEY = newsKey;
   process.env.GOOGLE_GENERATIVE_AI_API_KEY = "test-gemini-key";
   delete process.env.GOOGLE_API_KEY;
@@ -42,19 +43,19 @@ function snapshot(tone = "POSITIVE", at = now) {
   });
 }
 function request(body = selection, headers = {}) {
-  return new Request("http://localhost/api/groww/sentiment", {
+  return new Request("http://localhost/api/upstox/sentiment", {
     method: "POST", headers: { "Content-Type": "application/json", cookie: sessionCookie(token).split(";")[0], ...headers },
     body: JSON.stringify(body),
   });
 }
 const catalog = [
-  "exchange,segment,trading_symbol,groww_symbol,underlying_symbol,instrument_type,expiry_date,strike_price,lot_size,tick_size,name",
+  "exchange,segment,trading_symbol,upstox_symbol,underlying_symbol,instrument_type,expiry_date,strike_price,lot_size,tick_size,name",
   "NSE,CASH,ADANIPORTS,NSE-ADANIPORTS,,EQ,,,1,0.01,Adani Ports And Special Economic Zone Limited",
 ].join("\n");
 function mockSources(t, options = {}) {
-  return t.mock.method(globalThis, "fetch", async (input, init) => {
+  return brokerMock(t, async (input, init) => {
     const url = new URL(input);
-    if (url.hostname === "growwapi-assets.groww.in") return new Response(catalog);
+    if (url.hostname === "assets.upstox.com") return new Response(catalog);
     assert.equal(url.origin + url.pathname, "https://gnews.io/api/v4/search");
     assert.equal(url.searchParams.get("apikey"), newsKey);
     assert.equal(url.searchParams.get("lang"), "en");
@@ -126,10 +127,10 @@ test("missing, thin, mixed, stale, delayed or wrong-stock coverage cannot become
 });
 
 test("sentiment endpoint checks origin, session, input and configuration before external calls", async (t) => {
-  const upstream = t.mock.method(globalThis, "fetch", () => { throw new Error("Unexpected upstream call"); });
+  const upstream = brokerMock(t, () => { throw new Error("Unexpected upstream call"); });
   const agent = t.mock.method(newsSentimentAgent, "generate", () => { throw new Error("Unexpected model call"); });
   assert.equal((await POST(request(selection, { origin: "https://other.example" }))).status, 403);
-  assert.equal((await POST(new Request("http://localhost/api/groww/sentiment", { method: "POST" }))).status, 401);
+  assert.equal((await POST(new Request("http://localhost/api/upstox/sentiment", { method: "POST" }))).status, 401);
   assert.equal((await POST(request({ ...selection, segment: "FNO" }))).status, 400);
   assert.equal((await POST(request({ ...selection, symbol: "../bad" }))).status, 400);
   delete process.env.GNEWS_API_KEY;
@@ -174,7 +175,7 @@ test("no coverage is explicitly unavailable with no model call; unknown equity s
   assert.equal(agent.mock.callCount(), 0);
 });
 
-test("provider errors never echo keys or invalidate Groww sessions; bad model IDs never become a verdict", async (t) => {
+test("provider errors never echo keys or invalidate Upstox sessions; bad model IDs never become a verdict", async (t) => {
   t.mock.method(console, "error", () => {});
   const provider = { status: 429 };
   const upstream = mockSources(t, provider);
@@ -197,6 +198,6 @@ test("provider errors never echo keys or invalidate Groww sessions; bad model ID
 });
 
 test("bounded news requests explicitly reject oversized provider responses", async (t) => {
-  t.mock.method(globalThis, "fetch", async () => new Response(" ".repeat(512_001)));
+  brokerMock(t, async () => new Response(" ".repeat(512_001)));
   await assert.rejects(() => fetchCompanyNews(selection.symbol, "Adani Ports", newsKey, AbortSignal.timeout(1000)), /size limit/);
 });

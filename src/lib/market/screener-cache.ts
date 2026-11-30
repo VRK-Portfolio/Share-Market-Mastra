@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { nifty100Schema } from "../groww/nifty100-schemas.ts";
-import type { Nifty100, Nifty100Stock } from "../groww/nifty100-schemas.ts";
+import { nifty100Schema } from "../upstox/nifty100-schemas.ts";
+import type { Nifty100, Nifty100Stock } from "../upstox/nifty100-schemas.ts";
 import { prepareStockScreen } from "./stock-screener.ts";
 import type { ScreenerMode, StockScreenResult } from "./stock-screener.ts";
 import type { MarketAnalysis } from "./types.ts";

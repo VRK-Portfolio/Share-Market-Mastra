@@ -1,6 +1,6 @@
-import type { FnoInstrument } from "../groww/instrument-schemas.ts";
-import type { BenchmarkSnapshot } from "../groww/benchmark-schemas.ts";
-import type { OptionTrend } from "../groww/fno-guide-schemas.ts";
+import type { FnoInstrument } from "../upstox/instrument-schemas.ts";
+import type { BenchmarkSnapshot } from "../upstox/benchmark-schemas.ts";
+import type { OptionTrend } from "../upstox/fno-guide-schemas.ts";
 import { calculateIndicators } from "./indicators.ts";
 import { closedSessionCandles } from "./closed-candles.ts";
 import { calculateTechnicalVerdict } from "./technical-verdict.ts";

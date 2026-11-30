@@ -32,7 +32,7 @@ export function usePaperTrading(connected: boolean, onSessionExpired: () => void
     const requestGeneration = ++generation.current;
     setCanTrade(false);
     try {
-      const response = await fetch("/api/groww/paper", {
+      const response = await fetch("/api/upstox/paper", {
         cache: "no-store", signal: AbortSignal.timeout(25_000),
       });
       if (!mounted.current || requestGeneration !== generation.current) return;
@@ -75,7 +75,7 @@ export function usePaperTrading(connected: boolean, onSessionExpired: () => void
         operationId: crypto.randomUUID(), expectedRevision: current.revision, accountId: current.accountId,
         ...instruction,
       };
-      const response = await fetch("/api/groww/paper", {
+      const response = await fetch("/api/upstox/paper", {
         method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(command), signal: AbortSignal.timeout(55_000),
       });

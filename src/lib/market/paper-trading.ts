@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { stockSymbolSchema } from "../groww/instrument-schemas.ts";
+import { stockSymbolSchema } from "../upstox/instrument-schemas.ts";
 import { intradayEntryCutoff, regularMarketSession } from "./market-session.ts";
 import { activePaperOrder, paperOrderRequestSchema, paperOrderSchema, paperProtectionSchema } from "./paper-order-schemas.ts";
 import type { PaperProtection } from "./paper-order-schemas.ts";
 import { paperCharges, paperChargesSchema, paperCostModel, paperExecutionPrice } from "./paper-costs.ts";
 import { paperContractError, paperContractFields, paperIdentityFields, paperPriceKey, paperSegment, validPaperInstrument, validPaperProduct } from "./paper-instruments.ts";
-import type { FnoInstrument } from "../groww/instrument-schemas.ts";
+import type { FnoInstrument } from "../upstox/instrument-schemas.ts";
 
 export const paperStorageKey = "trade-terminal:paper-account:v1";
 const integer = z.number().safe();

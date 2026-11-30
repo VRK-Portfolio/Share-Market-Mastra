@@ -9,7 +9,7 @@ const near = (actual, expected, tolerance = 0.00001) =>
 const pricing = { type: "CE", spot: 100, strike: 100, years: 1, volatility: 0.2, rate: 0.05, dividend: 0 };
 const now = Date.parse("2026-11-17T11:00:00+05:30");
 const instrument = {
-  exchange: "NSE", tradingSymbol: "NIFTY26NOV100CE", growwSymbol: "NSE-NIFTY-23Nov26-100-CE",
+  exchange: "NSE", tradingSymbol: "NIFTY26NOV100CE", instrumentKey: "NSE-NIFTY-23Nov26-100-CE",
   underlying: "NIFTY", instrumentType: "CE", expiry: "2026-11-23", strikePrice: 100, lotSize: 65, tickSize: 0.05,
 };
 function inputs(overrides = {}) {
@@ -139,7 +139,7 @@ test("expiry uses 15:30 IST ACT/365 and all stale/missing/asynchronous or invali
 function verdictFixture({ type = "CE", volatility = 0.2, atr = 14, rate = 0.06, strike = 25000,
   expiry = "2026-11-23", time = now, bearish = false, neutral = false } = {}) {
   const contract = { ...instrument, instrumentType: type, strikePrice: strike, expiry,
-    tradingSymbol: `NIFTYFIXTURE${type}`, growwSymbol: `NSE-NIFTY-FIXTURE-${type}` };
+    tradingSymbol: `NIFTYFIXTURE${type}`, instrumentKey: `NSE-NIFTY-FIXTURE-${type}` };
   const price = blackScholes({ type, spot: 25000, strike, years: (Date.parse(`${expiry}T15:30:00+05:30`) - time) / (365 * 86400_000),
     volatility, rate, dividend: 0 }).price;
   const data = {

@@ -11,14 +11,14 @@ const input = { sizing: "QUANTITY", quantity: 10, entryPrice: 100, targetPrice: 
 function fno(type = "FUT", decision = "BUY") {
   return {
     ...plan, segment: "FNO", mode: "NRML", decision,
-    instrument: { tradingSymbol: plan.symbol, growwSymbol: "NSE-RELIANCE-23Nov99-FUT", exchange: "NSE",
+    instrument: { tradingSymbol: plan.symbol, instrumentKey: "NSE-RELIANCE-23Nov99-FUT", exchange: "NSE",
       underlying: "RELIANCE", instrumentType: type, expiry: "2099-11-23",
       lotSize: 50, tickSize: 0.1, strikePrice: type === "FUT" ? null : 100 },
   };
 }
 const estimate = (selection = plan, values = input, fees = defaultFeeAssumptions(selection)) => calculateTradeCosts(selection, values, fees);
 
-test("NSE fee defaults use current 2026 transaction/IPFT split and STT, not outdated Groww derivative tables", () => {
+test("NSE fee defaults use current 2026 transaction/IPFT split and STT, not outdated Upstox derivative tables", () => {
   assert.equal(defaultFeeAssumptions(plan).exchangePercent, 0.0030699);
   assert.equal(defaultFeeAssumptions(plan).ipftPercent, 0.0000001);
   assert.equal(defaultFeeAssumptions(fno()).exchangePercent, 0.0018299);
@@ -32,25 +32,25 @@ test("delivery costs separate statutory taxes, GST base, DP and net target/stop 
   assert.equal(result.ok, true);
   assert.equal(result.quantity, 10);
   assert.equal(result.entryValue, 1000);
-  assert.deepEqual(result.entryFees, { brokerage: 5, stt: 1, exchange: 0.03, ipft: 0, sebi: 0,
-    stampDuty: 0.15, dp: 0, gst: 0.91, total: 7.09 });
-  assert.equal(result.entryExposureWithFees, 1007.09);
-  assert.equal(result.entryCashFlow, -1007.09);
+  assert.deepEqual(result.entryFees, { brokerage: 20, stt: 1, exchange: 0.03, ipft: 0, sebi: 0,
+    stampDuty: 0.15, dp: 0, gst: 3.61, total: 24.79 });
+  assert.equal(result.entryExposureWithFees, 1024.79);
+  assert.equal(result.entryCashFlow, -1024.79);
   assert.equal(result.target.exitFees.dp, 20);
-  assert.equal(result.target.exitFees.gst, 4.51);
-  assert.equal(result.target.totalFees, 37.63);
+  assert.equal(result.target.exitFees.gst, 7.21);
+  assert.equal(result.target.totalFees, 73.03);
   assert.equal(result.target.grossPnl, 100);
-  assert.equal(result.target.netPnl, 62.37);
-  assert.equal(result.stop.netPnl, -87.63);
-  assert.equal(result.netRewardRisk, 62.37 / 87.63);
-  assert.equal(result.approximateBreakEven, 103.77);
+  assert.equal(result.target.netPnl, 26.97);
+  assert.equal(result.stop.netPnl, -123.03);
+  assert.equal(result.netRewardRisk, 26.97 / 123.03);
+  assert.equal(result.approximateBreakEven, 107.31);
   assert.deepEqual(result.gtt, { quantity: 10, entryTrigger: 100, entryLimit: 100, targetTrigger: 110, stopTrigger: 95 });
 });
 
 test("intraday has buy-only stamp, sell-only STT, no DP and no GTT; short P/L is directional", () => {
   const selection = { ...plan, mode: "MIS" };
   const long = estimate(selection);
-  assert.equal(long.entryFees.total, 5.97);
+  assert.equal(long.entryFees.total, 1.25);
   assert.equal(long.entryFees.stt, 0);
   assert.equal(long.entryFees.stampDuty, 0.03);
   assert.equal(long.target.exitFees.stampDuty, 0);
@@ -65,10 +65,10 @@ test("intraday has buy-only stamp, sell-only STT, no DP and no GTT; short P/L is
   assert.ok(short.approximateBreakEven < input.entryPrice);
 });
 
-test("low-value equity brokerage respects the 2.5% small-order cap and DP threshold is not double counted", () => {
+test("Upstox delivery has flat brokerage and DP even on low-value orders", () => {
   const result = estimate(plan, { ...input, quantity: 1, entryPrice: 50, targetPrice: 55, stopLoss: 45, entryTriggerPrice: 50 });
-  assert.equal(result.entryFees.brokerage, 1.25);
-  assert.equal(result.target.exitFees.dp, 3.5);
+  assert.equal(result.entryFees.brokerage, 20);
+  assert.equal(result.target.exitFees.dp, 20);
   assert.equal(result.target.netPnl < 0, true);
   assert.ok(result.warnings.some((warning) => warning.includes("does not cover")));
   const threshold = estimate(plan, { ...input, quantity: 1, entryPrice: 90, targetPrice: 100, stopLoss: 80, entryTriggerPrice: 90 });
@@ -78,10 +78,10 @@ test("low-value equity brokerage respects the 2.5% small-order cap and DP thresh
 });
 
 test("budget sizing includes entry fees, returns the maximum whole affordable quantity and does not exceed budget", () => {
-  for (const budget of [100, 1000, 1007.08, 1007.09, 100_000]) {
+  for (const budget of [100, 1000, 1024.78, 1024.79, 100_000]) {
     const result = estimate(plan, { ...input, sizing: "BUDGET", budget });
     if (!result.ok) {
-      assert.ok(budget < 1007.09 && budget < estimate(plan, { ...input, quantity: 1 }).entryExposureWithFees);
+      assert.ok(budget < 1024.79 && budget < estimate(plan, { ...input, quantity: 1 }).entryExposureWithFees);
       continue;
     }
     assert.ok(result.entryExposureWithFees <= budget);
@@ -90,9 +90,9 @@ test("budget sizing includes entry fees, returns the maximum whole affordable qu
     assert.ok(next.entryExposureWithFees > budget);
   }
   assert.equal(estimate(plan, { ...input, sizing: "BUDGET", budget: 1000 }).quantity, 9);
-  assert.equal(estimate(plan, { ...input, sizing: "BUDGET", budget: 1007.09 }).quantity, 10);
-  assert.equal(estimate(plan, { ...input, sizing: "BUDGET", budget: 1007.08 }).quantity, 9);
-  assert.equal(estimate(plan, { ...input, sizing: "BUDGET", budget: 1007.089 }).quantity, 9);
+  assert.equal(estimate(plan, { ...input, sizing: "BUDGET", budget: 1024.79 }).quantity, 10);
+  assert.equal(estimate(plan, { ...input, sizing: "BUDGET", budget: 1024.78 }).quantity, 9);
+  assert.equal(estimate(plan, { ...input, sizing: "BUDGET", budget: 1024.789 }).quantity, 9);
 });
 
 test("F&O uses verified units/lots and premium/notional turnover, never reports futures notional as a cash debit", () => {
@@ -101,9 +101,10 @@ test("F&O uses verified units/lots and premium/notional turnover, never reports 
   assert.equal(future.lots, 1);
   assert.equal(future.entryValue, 5000);
   assert.equal(future.entryCashFlow, null);
-  assert.equal(future.entryFees.total, 23.82);
+  assert.equal(future.entryFees.brokerage, 2.5);
+  assert.equal(future.entryFees.total, 3.17);
   assert.equal(future.target.exitFees.stt, 3);
-  assert.equal(future.target.netPnl, 199.45);
+  assert.equal(future.target.netPnl, 240.6);
   assert.equal(future.gtt, null);
   const options = estimate(fno("CE"), { ...input, quantity: 50 });
   assert.equal(options.entryFees.brokerage, 20);
@@ -112,9 +113,9 @@ test("F&O uses verified units/lots and premium/notional turnover, never reports 
   assert.equal(options.target.exitFees.dp, 0);
   assert.equal(options.target.netPnl, 440.23);
   assert.equal(options.gtt, null);
-  for (const budget of [5023.81, 5023.82, 10_047.64]) {
+  for (const budget of [5003.16, 5003.17, 10_007.34]) {
     const result = estimate(fno(), { ...input, sizing: "BUDGET", budget });
-    if (!result.ok) { assert.equal(budget, 5023.81); continue; }
+    if (!result.ok) { assert.equal(budget, 5003.16); continue; }
     assert.equal(result.quantity % 50, 0);
     assert.ok(result.entryExposureWithFees <= budget);
     const next = estimate(fno(), { ...input, quantity: result.quantity + 50 });

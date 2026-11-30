@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { stockSymbolSchema } from "../groww/instrument-schemas.ts";
+import { stockSymbolSchema } from "../upstox/instrument-schemas.ts";
 
 export const newsLookbackHours = 72;
 export const newsReceiptMaxAge = 15 * 60_000;

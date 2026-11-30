@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { nifty100Schema } from "../../lib/groww/nifty100-schemas";
-import type { Nifty100 } from "../../lib/groww/nifty100-schemas";
+import { nifty100Schema } from "../../lib/upstox/nifty100-schemas";
+import type { Nifty100 } from "../../lib/upstox/nifty100-schemas";
 import { liveStockScreen } from "../../lib/market/stock-screener";
 import type { ScreenerMode, StockScreenResult } from "../../lib/market/stock-screener";
 import type { TechnicalVerdict } from "../../lib/market/technical-verdict";
@@ -14,13 +14,13 @@ import { useInstrumentPrices } from "./use-instrument-prices";
 import { freshLivePrice, livePriceKey } from "../../lib/market/live-prices";
 import { screenerCache } from "../../lib/market/screener-cache";
 
-export function Nifty100Screener({ terminalExpiresAt }: { terminalExpiresAt: string }) {
+export function Nifty100Screener() {
   const [connected, setConnected] = useState(false);
   const [expired, setExpired] = useState(false);
   const onConnectionChange = useCallback((value: boolean) => { setConnected(value); if (value) setExpired(false); }, []);
   const onSessionExpired = useCallback(() => { setConnected(false); setExpired(true); }, []);
   return <div className="min-h-screen bg-background">
-    <Header connected={connected} onConnectionChange={onConnectionChange} terminalExpiresAt={terminalExpiresAt} />
+    <Header connected={connected} onConnectionChange={onConnectionChange} />
     <main className="mx-auto max-w-[1600px] space-y-5 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h1 className="text-xl font-semibold">NIFTY 100 stock screener</h1>
@@ -28,13 +28,13 @@ export function Nifty100Screener({ terminalExpiresAt }: { terminalExpiresAt: str
         <Link href="/" className="secondary-button text-xs">Back to stock terminal</Link>
       </div>
       <section aria-label="Screener limitations" className="panel border-warning/30 p-4 text-xs leading-relaxed text-muted">
-        <p>Cached detailed analysis appears first. Groww&apos;s WebSocket-backed price feed updates prices, price-dependent verdict checks and trade levels locally, without an analysis API request on each tick.</p>
+        <p>Cached detailed analysis appears first. Upstox&apos;s WebSocket-backed price feed updates prices, price-dependent verdict checks and trade levels locally, without an analysis API request on each tick.</p>
         <p className="mt-2">Indicators remain confirmed snapshots from completed 15m / daily candles. Only missing or outdated historical baselines load through paced API requests; the first visit can still take several minutes. A newly completed candle invalidates its baseline until updated history arrives. Volume, new candles and indicators are never invented from LTP ticks.</p>
         <p className="mt-2">A fresh matching live tick and current historical baseline are required; missing/stale feeds show HOLD. MIS requires an open session before 15:20 IST. No AI or orders run here. Technical screening does not confirm news, sector context, ORB/volume or liquidity. CNC SELL means exit/avoid, not a new short.</p>
       </section>
-      {expired && <p role="alert" className="text-sm text-negative">Groww session expired. Reconnect in the header to restart the scan.</p>}
+      {expired && <p role="alert" className="text-sm text-negative">Upstox session expired. Reconnect in the header to restart the scan.</p>}
       {connected ? <ConnectedScreener onSessionExpired={onSessionExpired} />
-        : <section className="panel p-6"><h2 className="font-semibold">Connect Groww to start the NIFTY 100 scan</h2><p className="mt-2 text-sm text-muted">Use the connection control in the header. No sample constituents, prices or verdicts are shown.</p></section>}
+        : <section className="panel p-6"><h2 className="font-semibold">Connect Upstox to start the NIFTY 100 scan</h2><p className="mt-2 text-sm text-muted">Use the connection control in the header. No sample constituents, prices or verdicts are shown.</p></section>}
     </main>
   </div>;
 }
@@ -55,7 +55,7 @@ function ConnectedScreener({ onSessionExpired }: { onSessionExpired: () => void 
         } catch (error) {
           if (!controller.signal.aborted) setCacheNotice(`Membership cache unavailable: ${error instanceof Error ? error.message : "Storage failed."}`);
         }
-        const response = await fetch("/api/groww/nifty100", { cache: "no-store", signal: controller.signal });
+        const response = await fetch("/api/upstox/nifty100", { cache: "no-store", signal: controller.signal });
         if (response.status === 401) { onSessionExpired(); return; }
         const body: unknown = await response.json();
         if (!response.ok) throw new Error(body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : "Unable to load NIFTY 100 constituents.");
@@ -118,7 +118,7 @@ function ScreenerResults({ universe, onSessionExpired }: { universe: Nifty100; o
         <button type="button" className="secondary-button text-xs" onClick={live.reconnect}>Reconnect live feed</button>
       </div>
       {live.error && <p role="alert" className="mt-3 text-xs text-negative">{live.error}</p>}
-      <p className="mt-2 text-[11px] text-muted">Groww WebSocket → terminal event stream. No REST price polling. Feed disconnects or missing ticks cannot approve entries.</p>
+      <p className="mt-2 text-[11px] text-muted">Upstox WebSocket → terminal event stream. No REST price polling. Feed disconnects or missing ticks cannot approve entries.</p>
     </section>
     <section className="panel p-4" aria-label="Scan progress">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -135,7 +135,7 @@ function ScreenerResults({ universe, onSessionExpired }: { universe: Nifty100; o
       <progress aria-label="NIFTY 100 scan progress" value={scan.done} max={scan.total} className="mt-3 h-2 w-full accent-accent" />
       {scan.notice && <p role="alert" className="mt-3 text-xs text-warning">{scan.notice}</p>}
       {scan.cacheNotice && <p role="alert" className="mt-3 text-xs text-warning">{scan.cacheNotice}</p>}
-      <p className="mt-2 text-[11px] text-muted">Membership: <a href={universe.source} target="_blank" rel="noreferrer" className="text-accent underline">official NSE CSV</a> · fetched {snapshotTime(universe.fetchedAt)} IST · cached up to 1h. Validated market histories persist in this browser&apos;s IndexedDB, not account credentials or live tick proofs. Streaming/history work stops when this page closes or Groww disconnects.</p>
+      <p className="mt-2 text-[11px] text-muted">Membership: <a href={universe.source} target="_blank" rel="noreferrer" className="text-accent underline">official NSE CSV</a> · fetched {snapshotTime(universe.fetchedAt)} IST · cached up to 1h. Validated market histories persist in this browser&apos;s IndexedDB, not account credentials or live tick proofs. Streaming/history work stops when this page closes or Upstox disconnects.</p>
     </section>
     <div className="grid gap-3 sm:grid-cols-2" aria-label="Current screener counts">
       {(["MIS", "CNC"] as const).map(mode => <section key={mode} className="panel p-4">

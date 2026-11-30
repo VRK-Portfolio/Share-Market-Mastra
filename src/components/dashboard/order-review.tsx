@@ -2,8 +2,8 @@
 
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { orderPreviewSchema, orderResultSchema, orderSelectionSchema } from "../../lib/groww/order-schemas";
-import type { OrderPreview, OrderResult, OrderSelection } from "../../lib/groww/order-schemas";
+import { orderPreviewSchema, orderResultSchema, orderSelectionSchema } from "../../lib/upstox/order-schemas";
+import type { OrderPreview, OrderResult, OrderSelection } from "../../lib/upstox/order-schemas";
 import type { StockRecommendation } from "../../lib/market/recommendation";
 import { money } from "./format";
 
@@ -32,7 +32,7 @@ export function OrderReview({ recommendation: currentRecommendation, onSessionEx
     ["REJECTED", "FAILED", "CANCELLED", "COMPLETED", "EXECUTED", "DELIVERY_AWAITED"].includes(result.brokerStatus));
 
   async function jsonRequest(init: RequestInit, query = "") {
-    const response = await fetch(`/api/groww/orders${query}`, { ...init, signal: AbortSignal.timeout(45_000), cache: "no-store" });
+    const response = await fetch(`/api/upstox/orders${query}`, { ...init, signal: AbortSignal.timeout(45_000), cache: "no-store" });
     const body: unknown = await response.json();
     const retainedSession = body && typeof body === "object" && "sessionExpired" in body && body.sessionExpired === false;
     if (response.status === 401 && !retainedSession) onSessionExpired();
@@ -40,7 +40,7 @@ export function OrderReview({ recommendation: currentRecommendation, onSessionEx
   }
   function message(body: unknown) {
     return body && typeof body === "object" && "error" in body && typeof body.error === "string"
-      ? body.error : "Order processing failed. If you confirmed, check Groww by reference before creating another order.";
+      ? body.error : "Order processing failed. If you confirmed, check Upstox by reference before creating another order.";
   }
   async function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -76,7 +76,7 @@ export function OrderReview({ recommendation: currentRecommendation, onSessionEx
       if (!response.ok && value.data.state === "UNKNOWN") setError("The request did not confirm execution. Check status; never submit a duplicate.");
     } catch (error) {
       setResult({ reference: preview.reference, execution: preview.order.execution, state: "UNKNOWN",
-        message: "Confirmation was sent, but its outcome could not be verified. Do not submit another order. Check status or check this reference in Groww." });
+        message: "Confirmation was sent, but its outcome could not be verified. Do not submit another order. Check status or check this reference in Upstox." });
       setError(error instanceof Error ? error.message : "Unable to confirm order outcome.");
     } finally { pending.current = false; setBusy(false); }
   }
@@ -89,7 +89,7 @@ export function OrderReview({ recommendation: currentRecommendation, onSessionEx
       const value = orderResultSchema.parse(body);
       if (value.reference !== preview.reference || value.execution !== preview.order.execution) throw new Error("Order status did not match your reference.");
       setResult(value);
-    } catch (error) { setError(error instanceof Error ? error.message : "Could not verify order status. Check Groww; do not resubmit."); }
+    } catch (error) { setError(error instanceof Error ? error.message : "Could not verify order status. Check Upstox; do not resubmit."); }
     finally { pending.current = false; setBusy(false); }
   }
 
@@ -115,7 +115,7 @@ export function OrderReview({ recommendation: currentRecommendation, onSessionEx
       <p className="mt-2 text-xs text-muted">Analysis reference {money(recommendation.referencePrice)} from {recommendation.snapshotAt ? new Date(recommendation.snapshotAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "an unavailable snapshot timestamp"} IST. Review fetches a new quote and instrument metadata. This is a single DAY-valid order, not a bracket order.</p>
       <form onSubmit={review} className="mt-4 space-y-3">
         <fieldset disabled={busy || !!preview || attempted} className="grid gap-3 sm:grid-cols-2">
-          <label className="field-label">Execution<select aria-label="Order execution" className="field mt-1 w-full" value={execution} onChange={(event) => setExecution(event.target.value === "LIVE" ? "LIVE" : "PAPER")}><option value="PAPER">Paper trading (no real order)</option><option value="LIVE">Real Groww order</option></select></label>
+          <label className="field-label">Execution<select aria-label="Order execution" className="field mt-1 w-full" value={execution} onChange={(event) => setExecution(event.target.value === "LIVE" ? "LIVE" : "PAPER")}><option value="PAPER">Paper trading (no real order)</option><option value="LIVE">Real Upstox order</option></select></label>
           <label className="field-label">Order type<select aria-label="Order type" className="field mt-1 w-full" value={orderType} onChange={(event) => setOrderType(event.target.value === "MARKET" ? "MARKET" : "LIMIT")}><option value="LIMIT">LIMIT</option><option value="MARKET">MARKET</option></select></label>
           <label className="field-label">Quantity (units)<input aria-label="Order quantity" className="field mt-1 w-full" type="number" min="1" step="1" required value={quantity} onChange={(event) => setQuantity(event.target.value)} /></label>
           {orderType === "LIMIT" && <label className="field-label">Limit price (INR)<input aria-label="Order limit price" className="field mt-1 w-full" type="number" min="0.000001" step="any" required value={limitPrice} onChange={(event) => setLimitPrice(event.target.value)} /></label>}
@@ -129,7 +129,7 @@ export function OrderReview({ recommendation: currentRecommendation, onSessionEx
         <p className="mt-2">Quote {money(preview.quotePrice)} · {preview.order.limitPrice !== null ? `Limit ${money(preview.order.limitPrice)}` : "Market execution price is not guaranteed"}</p>
         <p className="mt-2">Estimated order value {money(preview.estimatedValue)} (not required margin; excludes fees/slippage).</p>
         <p className="mt-2 text-xs text-muted">Review expires {new Date(preview.expiresAt).toLocaleTimeString("en-IN")} · Reference {preview.reference}. Save this reference before confirming.</p>
-        <p className="mt-2 text-xs text-muted">Broker eligibility, funds, market hours and existing pending orders must be checked. Option/delivery SELL is exit-only and requires verified long inventory. Paper exits are not supported; paper LIMIT orders have no fill engine. Manage all real exits and cancellations in Groww.</p>
+        <p className="mt-2 text-xs text-muted">Broker eligibility, funds, market hours and existing pending orders must be checked. Option/delivery SELL is exit-only and requires verified long inventory. Paper exits are not supported; paper LIMIT orders have no fill engine. Manage all real exits and cancellations in Upstox.</p>
         {!attempted && <>
           <label className="mt-4 flex items-start gap-2 text-xs"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} disabled={busy} />{preview.order.execution === "LIVE"
             ? "I reviewed the symbol, side, product, quantity and price. I authorize this real order and understand that no protective exit order is included."
@@ -138,7 +138,7 @@ export function OrderReview({ recommendation: currentRecommendation, onSessionEx
             <button type="button" className="secondary-button text-sm" disabled={busy} onClick={() => { setPreview(null); setConfirmed(false); }}>Edit order</button></div>
         </>}
       </div>}
-      {result && <div role="status" className="mt-4 rounded-xl border border-line p-4 text-sm"><p className="font-semibold">{result.execution} · {result.brokerStatus ?? result.state}</p><p className="mt-2">{result.message}</p>{result.brokerOrderId && <p className="mt-2 break-all font-mono text-xs">Groww order: {result.brokerOrderId}</p>}{result.simulatedPrice && <p className="mt-2">Simulated fill: {money(result.simulatedPrice)}</p>}</div>}
+      {result && <div role="status" className="mt-4 rounded-xl border border-line p-4 text-sm"><p className="font-semibold">{result.execution} · {result.brokerStatus ?? result.state}</p><p className="mt-2">{result.message}</p>{result.brokerOrderId && <p className="mt-2 break-all font-mono text-xs">Upstox order: {result.brokerOrderId}</p>}{result.simulatedPrice && <p className="mt-2">Simulated fill: {money(result.simulatedPrice)}</p>}</div>}
       {error && <p role="alert" className="mt-3 text-sm text-negative">{error}</p>}
       {canReviewAgain && <button type="button" className="secondary-button mt-4 text-sm" disabled={busy || !eligible} onClick={() => {
         setPreview(null); setResult(null); setAttempted(false); setConfirmed(false); setError(""); setExecution("PAPER");

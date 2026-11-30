@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { stockSymbolSchema } from "../groww/instrument-schemas.ts";
+import { stockSymbolSchema } from "../upstox/instrument-schemas.ts";
 import type { Quote } from "./types.ts";
 
 export const marketMoversUniverse = ["RELIANCE", "HDFCBANK", "ICICIBANK", "INFY", "TCS", "SBIN", "LT", "ITC"] as const;

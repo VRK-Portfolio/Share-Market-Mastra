@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { fnoInstrumentSchema } from "../groww/instrument-schemas.ts";
-import { onTickSize } from "../groww/order-schemas.ts";
-import type { FnoInstrument } from "../groww/instrument-schemas.ts";
+import { fnoInstrumentSchema } from "../upstox/instrument-schemas.ts";
+import { onTickSize } from "../upstox/order-schemas.ts";
+import type { FnoInstrument } from "../upstox/instrument-schemas.ts";
 import type { AnalysisMode } from "./types.ts";
 
 export interface CalculatorPlan {
@@ -18,9 +18,8 @@ export interface CalculatorPlan {
   instrument?: FnoInstrument;
 }
 export const feeSources = [
-  { label: "Groww brokerage", url: "https://groww.in/help/stocks,-f&o,-ipo-&-mtf/searchable/how-much-is-the-brokerage" },
-  { label: "Groww equity / DP / GST", url: "https://groww.in/pricing" },
-  { label: "Groww derivative charges (some rates outdated)", url: "https://915.groww.in/pricing" },
+  { label: "Upstox Basic brokerage / DP / GST", url: "https://upstox.com/brokerage-charges/" },
+  { label: "Upstox API promotional brokerage (eligibility applies)", url: "https://upstox.com/trading-api/" },
   { label: "NSE transaction/IPFT rates, March 2026", url: "https://nsearchives.nseindia.com/content/circulars/FA73061.pdf" },
   { label: "NSE STT rates, April 2026", url: "https://nsearchives.nseindia.com/content/circulars/FATAX73524.pdf" },
 ];
@@ -92,7 +91,7 @@ export function defaultFeeAssumptions(plan: FeePlan): FeeAssumptions | null {
     sttBuyPercent: delivery ? 0.1 : 0,
     sttSellPercent: cash ? delivery ? 0.1 : 0.025 : future ? 0.05 : 0.15,
     stampBuyPercent: cash ? delivery ? 0.015 : 0.003 : future ? 0.002 : 0.003,
-    gstPercent: 18, dpNormal: 20, dpSmall: 3.5,
+    gstPercent: 18, dpNormal: 20, dpSmall: 20,
   };
 }
 
@@ -100,10 +99,11 @@ const paise = (value: number) => Math.round((value + Number.EPSILON) * 100);
 const rupees = (value: number) => value / 100;
 const amount = (value: number) => rupees(paise(value));
 
-export function executionFees(plan: Pick<CalculatorPlan, "segment" | "mode">, fees: VerifiedFees, quantity: number, unitPrice: number, side: "BUY" | "SELL"): Fees {
+export function executionFees(plan: Pick<CalculatorPlan, "segment" | "mode" | "instrument">, fees: VerifiedFees, quantity: number, unitPrice: number, side: "BUY" | "SELL"): Fees {
   const turnover = amount(quantity * unitPrice);
-  const brokerage = fees.brokerageOverride ?? (plan.segment === "FNO" ? 20
-    : Math.min(20, Math.max(turnover * 0.001, Math.min(5, turnover * 0.025))));
+  const brokerage = fees.brokerageOverride ?? (plan.segment === "CASH" && plan.mode === "MIS"
+    ? Math.min(20, turnover * 0.001) : plan.instrument?.instrumentType === "FUT"
+      ? Math.min(20, turnover * 0.0005) : 20);
   const dp = plan.segment === "CASH" && plan.mode === "CNC" && side === "SELL"
     ? turnover < 100 ? fees.dpSmall : fees.dpNormal : 0;
   const values = {
@@ -195,12 +195,12 @@ export function calculateTradeCosts(plan: CalculatorPlan, rawInput: unknown, raw
   }
   const warnings = [
     "Estimates assume one full executed order per leg; STT rounds to whole rupees per leg and other charges to paise. Actual client-day aggregation/contract-note rounding can differ.",
-    "Standard resident Groww brokerage: equity lower of Rs20 or 0.1%, with minimum lower of Rs5 or 2.5% of value; F&O Rs20. NRI, UPI-mandate and MTF plans are not modeled.",
+    "Standard resident Upstox brokerage: equity lower of Rs20 or 0.1%, with minimum lower of Rs5 or 2.5% of value; F&O Rs20. NRI, UPI-mandate and MTF plans are not modeled.",
     "DP defaults are before GST; confirm normal/small-debit charges for your account. CASH assumes single-share units; actual tradable lot/tick sizes must be verified in order review.",
     "Personal income/capital-gains tax, slippage, spreads, market impact, recurring API fees, interest, penalties, auto square-off, option exercise and physical settlement are excluded.",
     "Approximate break-even holds exit charges at the entry price; it is not an exact contract-note threshold.",
   ];
-  if (plan.segment === "FNO" || plan.mode === "MIS") warnings.push("Budget uses full notional/premium plus entry charges, NOT available leverage or SPAN/exposure margin. Verify blocked funds/margin with Groww.");
+  if (plan.segment === "FNO" || plan.mode === "MIS") warnings.push("Budget uses full notional/premium plus entry charges, NOT available leverage or SPAN/exposure margin. Verify blocked funds/margin with Upstox.");
   if (plan.exchange === "BSE") warnings.push("BSE transaction rates vary by security group/contract; verify the default rate and your manually confirmed IPFT rate.");
   if (plan.decision === "HOLD") warnings.push("HOLD has no actionable trade plan. BUY-side costs and any manually entered levels are illustrations, not a new BUY recommendation.");
   if (exitOnly) warnings.push("SELL is exit-only: enter verified owned units. Without your acquisition cost no profit, loss or new short plan is calculated.");

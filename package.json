@@ -13,12 +13,10 @@
     "docker:logs": "docker compose logs --follow --tail=100 app",
     "docker:dev": "docker compose -p stock-terminal-dev -f compose.yaml -f compose.dev.yaml up --build --renew-anon-volumes",
     "docker:dev:stop": "docker compose -p stock-terminal-dev -f compose.yaml -f compose.dev.yaml down",
-    "setup:groww-feed": "python3 -m venv .groww-venv && .groww-venv/bin/python -m pip install -r scripts/groww/requirements.txt",
-    "test:groww-feed": ".groww-venv/bin/python -m unittest discover -s scripts/groww -p 'test_*.py'",
+    "test:upstox-feed": "node --test tests/upstox-feed.test.mjs",
     "lint": "eslint",
     "setup:paper-db": "node --env-file=.env --experimental-strip-types scripts/setup-paper-db.mjs",
-    "setup:terminal-login": "node --experimental-strip-types scripts/setup-terminal-login.mjs",
-    "test": "node --experimental-strip-types --test tests/indicators.test.mjs tests/technical-verdict.test.mjs tests/backtest.test.mjs tests/price-action-confluence.test.mjs tests/news-sentiment.test.mjs tests/paper-trading.test.mjs tests/paper-risk.test.mjs tests/paper-signals.test.mjs tests/paper-performance.test.mjs tests/paper-entry-quality.test.mjs tests/mongodb-paper.test.mjs tests/terminal-auth.test.mjs tests/scenario-alerts.test.mjs tests/trade-calculator.test.mjs tests/sample-data.test.mjs tests/groww-session.test.mjs tests/groww-connection.test.mjs tests/groww-portfolio.test.mjs tests/groww-stock-search.test.mjs tests/groww-analysis.test.mjs tests/groww-recommendation.test.mjs tests/groww-fno.test.mjs tests/groww-stream.test.mjs tests/groww-orders.test.mjs tests/groww-top-picks.test.mjs tests/groww-historical-requests.test.mjs tests/groww-market-movers.test.mjs tests/paper-fno.test.mjs tests/stock-screener.test.mjs tests/analysis-link.test.mjs tests/option-analytics.test.mjs tests/verdict-duration.test.mjs"
+    "test": "node --experimental-strip-types --test tests/indicators.test.mjs tests/technical-verdict.test.mjs tests/backtest.test.mjs tests/price-action-confluence.test.mjs tests/news-sentiment.test.mjs tests/paper-trading.test.mjs tests/paper-risk.test.mjs tests/paper-signals.test.mjs tests/paper-performance.test.mjs tests/paper-entry-quality.test.mjs tests/mongodb-paper.test.mjs tests/upstox-access.test.mjs tests/scenario-alerts.test.mjs tests/trade-calculator.test.mjs tests/sample-data.test.mjs tests/upstox-session.test.mjs tests/upstox-connection.test.mjs tests/upstox-portfolio.test.mjs tests/upstox-stock-search.test.mjs tests/upstox-analysis.test.mjs tests/upstox-recommendation.test.mjs tests/upstox-fno.test.mjs tests/upstox-stream.test.mjs tests/upstox-orders.test.mjs tests/upstox-top-picks.test.mjs tests/upstox-historical-requests.test.mjs tests/upstox-market-movers.test.mjs tests/paper-fno.test.mjs tests/stock-screener.test.mjs tests/analysis-link.test.mjs tests/option-analytics.test.mjs tests/verdict-duration.test.mjs tests/upstox-api.test.mjs tests/upstox-oauth.test.mjs tests/upstox-feed.test.mjs"
   },
   "dependencies": {
     "@ai-sdk/react": "^4.0.173",
@@ -35,9 +33,12 @@
     "mastra": "^1.38.0",
     "mongodb": "^7.9.0",
     "next": "16.4.6",
+    "protobufjs": "^7.6.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "technicalindicators": "^3.1.0",
+    "upstox-js-sdk": "^2.32.0",
+    "ws": "^8.22.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

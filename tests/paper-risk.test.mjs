@@ -89,7 +89,7 @@ test("exit suggestions prioritize due MIS square-off, but never invent an intrad
 });
 
 test("itemized paper taxes follow side, delivery, futures notional and option premium with flat brokerage", () => {
-  const future = { exchange: "NSE", tradingSymbol: "TEST99NOVFUT", growwSymbol: "NSE-TEST-23Nov99-FUT",
+  const future = { exchange: "NSE", tradingSymbol: "TEST99NOVFUT", instrumentKey: "NSE-TEST-23Nov99-FUT",
     underlying: "TEST", instrumentType: "FUT", expiry: "2099-11-23", strikePrice: null, lotSize: 10, tickSize: 0.05 };
   const fno = { symbol: future.tradingSymbol, exchange: "NSE", product: "NRML", segment: "FNO", instrument: future };
   const option = { ...fno, instrument: { ...future, tradingSymbol: "TEST99NOV100PE", instrumentType: "PE", strikePrice: 100 },
@@ -127,7 +127,7 @@ test("flat per-order fees require nonlinear sizing, including whole derivative l
   assert.ok(paperPlannedRisk(selection, quantity, 100, 95, "BUY") <= budget);
   assert.ok(paperPlannedRisk(selection, quantity + 1, 100, 95, "BUY") > budget);
   assert.equal(paperSuggestedQuantity(selection, 10_000_000, 100, 95, "BUY", 0.01, 4000), 0);
-  const instrument = { exchange: "NSE", tradingSymbol: "TEST99NOVFUT", growwSymbol: "NSE-TEST-23Nov99-FUT",
+  const instrument = { exchange: "NSE", tradingSymbol: "TEST99NOVFUT", instrumentKey: "NSE-TEST-23Nov99-FUT",
     underlying: "TEST", instrumentType: "FUT", expiry: "2099-11-23", strikePrice: null, lotSize: 10, tickSize: 0.05 };
   const fno = { ...selection, symbol: instrument.tradingSymbol, segment: "FNO", instrument };
   const units = paperSuggestedQuantity(fno, 10_000_000, 100, 99, "BUY", 0.05, 20000);

@@ -9,7 +9,7 @@ services:
     env_file:
       - .env
     volumes:
-      - order-data:/app/.groww-orders
+      - order-data:/app/.upstox-orders
 
 volumes:
   order-data:

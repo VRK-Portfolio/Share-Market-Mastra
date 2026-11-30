@@ -10,6 +10,6 @@
 !src/
 !src/**
 !scripts/
-!scripts/groww/
-!scripts/groww/feed.py
-!scripts/groww/requirements.txt
+!scripts/upstox/
+!scripts/upstox/feed.py
+!scripts/upstox/requirements.txt

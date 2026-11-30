@@ -1,17 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { marketAnalysisSchema, stockSymbolSchema } from "../../lib/groww/market-schemas";
+import { marketAnalysisSchema, stockSymbolSchema } from "../../lib/upstox/market-schemas";
 import type { AnalysisMode, Interval, MarketAnalysis, MarketSegment } from "../../lib/market/types";
-import type { FnoInstrument } from "../../lib/groww/instrument-schemas";
-import { instrumentSearchResponseSchema } from "../../lib/groww/instrument-schemas";
+import type { FnoInstrument } from "../../lib/upstox/instrument-schemas";
+import { instrumentSearchResponseSchema } from "../../lib/upstox/instrument-schemas";
 import { IndicatorPanel } from "./indicator-panel";
 import { MarketContext } from "./market-context";
 import { PriceChart } from "./price-chart";
 import { StockOverview } from "./stock-overview";
 import { StockRecommendation } from "./stock-recommendation";
 import { useLiveQuote } from "./use-live-quote";
-import { applyLiveTick } from "../../lib/groww/live-schemas";
+import { applyLiveTick } from "../../lib/upstox/live-schemas";
 import { TechnicalVerdict } from "./technical-verdict";
 import { buildFifteenMinuteHistory } from "../../lib/market/fifteen-minute-outlook";
 import { PriceActionConfluence } from "./price-action-confluence";
@@ -44,7 +44,7 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
   const [refreshStatus, setRefreshStatus] = useState<{ key: string; refreshing: boolean; error?: string } | null>(null);
   const normalized = symbol.trim().toUpperCase();
   const valid = stockSymbolSchema.safeParse(normalized).success && (segment === "CASH" || contract !== null);
-  const key = JSON.stringify([normalized, exchange, interval, segment, contract?.growwSymbol, revision]);
+  const key = JSON.stringify([normalized, exchange, interval, segment, contract?.instrumentKey, revision]);
   const current = result?.key === key ? result : null;
   const data = valid ? current?.data ?? null : null;
   const loading = valid && !current;
@@ -57,6 +57,9 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
   const forecastHistory = useMemo(() => forecastSnapshot ? buildFifteenMinuteHistory(forecastSnapshot) : null, [forecastSnapshot]);
   const forecastData = forecastSnapshot && live.tick ? applyLiveTick(forecastSnapshot, live.tick) : forecastSnapshot;
   const refreshCurrent = refreshStatus?.key === key ? refreshStatus : null;
+  const technicalSummary = displayData ? <TechnicalVerdict key={`technical:${key}:${mode}`} data={displayData} mode={mode}
+    forecastData={forecastData} forecastHistory={forecastHistory} forecastLoading={valid && !forecastCurrent} forecastError={forecastCurrent?.error}
+    onSessionExpired={onSessionExpired} /> : loading && <div role="status" className="panel p-5 text-sm text-muted">Checking the setup for {normalized}...</div>;
   const missingVolumes = data?.candles.filter((candle) => candle.volume === null).length ?? 0;
   function updateUrl(nextSymbol: string, nextExchange = exchange, nextMode = mode) {
     const url = analysisLinkUrl(window.location.href, { symbol: nextSymbol, exchange: nextExchange, mode: nextMode, segment });
@@ -75,7 +78,7 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
     async function restore() {
       try {
         const query = new URLSearchParams({ q: pendingContract, exchange, segment: "FNO" });
-        const response = await fetch(`/api/groww/instruments?${query}`, { cache: "no-store", signal: controller.signal });
+        const response = await fetch(`/api/upstox/instruments?${query}`, { cache: "no-store", signal: controller.signal });
         if (controller.signal.aborted) return;
         if (response.status === 401) { onSessionExpired(); return; }
         const body: unknown = await response.json();
@@ -105,7 +108,7 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
       let retryAfterSeconds: number | undefined;
       try {
         const query = new URLSearchParams({ symbol: normalized, exchange, interval: targetInterval, segment });
-        const response = await fetch(`/api/groww/analysis?${query}`, { cache: "no-store", signal: controller.signal });
+        const response = await fetch(`/api/upstox/analysis?${query}`, { cache: "no-store", signal: controller.signal });
         if (controller.signal.aborted) return null;
         if (response.status === 401) {
           controller.abort();
@@ -120,18 +123,18 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
               ? Math.max(30, Math.min(86400, Number(retryAfter))) : 60;
           }
           const message = body && typeof body === "object" && "error" in body && typeof body.error === "string"
-            ? body.error : `Groww market-data request failed (${response.status}).`;
+            ? body.error : `Upstox market-data request failed (${response.status}).`;
           throw new Error(message);
         }
         const parsed = marketAnalysisSchema.safeParse(body);
         if (!parsed.success || parsed.data.symbol !== normalized || parsed.data.exchange !== exchange || parsed.data.interval !== targetInterval ||
-          parsed.data.segment !== segment || (segment === "FNO" && parsed.data.instrument?.growwSymbol !== contract?.growwSymbol)) {
+          parsed.data.segment !== segment || (segment === "FNO" && parsed.data.instrument?.instrumentKey !== contract?.instrumentKey)) {
           throw new Error("The market-data response did not match your selected stock. Please retry.");
         }
         return controller.signal.aborted ? null : { key, data: parsed.data };
       } catch (error) {
         return controller.signal.aborted ? null : {
-          key, error: error instanceof Error ? error.message : "Unable to fetch Groww market data.", retryAfterSeconds,
+          key, error: error instanceof Error ? error.message : "Unable to fetch Upstox market data.", retryAfterSeconds,
         };
       }
     }
@@ -221,19 +224,28 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
         <p className="mt-2">Only complete OHLC prices are used; missing prices are not filled. Missing volume is not zero. Price-based indicators remain available, but session VWAP cannot confirm after missing volume until the next IST session.</p>
       </details>}
       {data && !data.candles.length && <p role="status" className="text-xs text-warning">No candle history. The quote is available, but indicators cannot confirm a setup.</p>}
-      {segment === "FNO" && contract && <OptionAnalytics key={JSON.stringify(contract)} instrument={contract}
+      {segment === "FNO" && contract && contract.instrumentType !== "FUT" && <OptionAnalytics key={JSON.stringify(contract)} instrument={contract}
         data={displayData} mode={mode} onSessionExpired={onSessionExpired} />}
-      {valid && <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.25fr)_minmax(22rem,1fr)]">
-      <div className="min-w-0 space-y-3 lg:col-start-2 lg:row-start-1">
-      <PriceActionConfluence key={JSON.stringify([normalized, exchange, segment])} data={forecastData} mode={mode}
-        loading={valid && !forecastCurrent} error={forecastCurrent?.error} onSessionExpired={onSessionExpired} />
-      {displayData ? <TechnicalVerdict key={`technical:${key}:${mode}`} data={displayData} mode={mode}
-        forecastData={forecastData} forecastHistory={forecastHistory} forecastLoading={valid && !forecastCurrent} forecastError={forecastCurrent?.error}
-        onSessionExpired={onSessionExpired} /> : loading && <div role="status" className="panel p-5 text-sm text-muted">Checking the setup for {normalized}...</div>}
+      {valid && <div className="space-y-3">
+      <div className="min-w-0 space-y-3">
+      {segment === "FNO" && contract && contract.instrumentType !== "FUT" ? <details className="workspace-details">
+        <summary>Technical direction &amp; reference levels</summary><div className="mt-3">{technicalSummary}</div>
+      </details> : technicalSummary}
+      <details className="workspace-details">
+        <summary>Price action &amp; market confirmation</summary>
+        <div className="mt-3"><PriceActionConfluence key={JSON.stringify([normalized, exchange, segment])} data={forecastData} mode={mode}
+          loading={valid && !forecastCurrent} error={forecastCurrent?.error} onSessionExpired={onSessionExpired} /></div>
+      </details>
       </div>
-      <div className="min-w-0 space-y-3 lg:col-start-1 lg:row-start-1">
-      <PriceChart data={data} interval={interval} onInterval={(value) => { setInterval(value); setRevision((current) => current + 1); }} />
-      {data && <IndicatorPanel data={data} mode={mode} referencePrice={displayData?.quote.price} />}
+      <div className="grid min-w-0 gap-3 md:grid-cols-2">
+      <details className="workspace-details">
+        <summary>Price chart &amp; timeframe</summary>
+        <div className="mt-3"><PriceChart data={data} interval={interval} onInterval={(value) => { setInterval(value); setRevision((current) => current + 1); }} /></div>
+      </details>
+      {data && <details className="workspace-details">
+        <summary>Technical indicators</summary>
+        <div className="mt-3"><IndicatorPanel data={data} mode={mode} referencePrice={displayData?.quote.price} /></div>
+      </details>}
       </div>
       </div>}
       <div className="grid items-start gap-3 md:grid-cols-2">

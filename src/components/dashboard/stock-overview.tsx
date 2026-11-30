@@ -3,7 +3,7 @@ import { decimal, money } from "./format";
 import { Icon } from "./icons";
 import { CashStockPicker } from "./cash-stock-picker";
 import { FnoContractPicker } from "./fno-contract-picker";
-import type { FnoInstrument } from "../../lib/groww/instrument-schemas";
+import type { FnoInstrument } from "../../lib/upstox/instrument-schemas";
 
 export function StockOverview({ data, symbol, exchange, mode, segment, contract, loading, onSymbolChange, onContractChange, onExchangeChange, onModeChange, onRefresh, onSessionExpired }: {
   data: MarketAnalysis | null;
@@ -31,7 +31,9 @@ export function StockOverview({ data, symbol, exchange, mode, segment, contract,
           <label className="field-label flex-1 sm:max-w-56">Analysis mode<select aria-label="Analysis mode" className="field mt-2 block w-full min-w-44" value={mode} onChange={(event) => { if (event.target.value === "MIS" || (segment === "CASH" && event.target.value === "CNC") || (segment === "FNO" && event.target.value === "NRML")) onModeChange(event.target.value); }}><option value="MIS">Intraday (MIS)</option>{segment === "CASH" ? <option value="CNC">Delivery (CNC)</option> : <option value="NRML">Overnight (NRML)</option>}</select></label>
           <button type="button" className="secondary-button text-xs" onClick={onRefresh} disabled={loading || !symbol.trim()}><Icon name="refresh" className="size-4" />Refresh market data</button>
         </div>
-        {data?.instrument && <p className="mt-2 text-xs text-muted">{data.instrument.underlying} · {data.instrument.instrumentType} · Expiry {data.instrument.expiry} · Strike {money(data.instrument.strikePrice)} · Lot size {data.instrument.lotSize} · Tick {money(data.instrument.tickSize)} · Prices are {data.instrument.instrumentType === "FUT" ? "futures prices" : "option premiums"} per unit, not underlying prices.</p>}
+        {data?.instrument && <details className="mt-2 text-xs text-muted"><summary className="cursor-pointer">Contract specifications</summary>
+          <p className="mt-2">{data.instrument.underlying} · {data.instrument.instrumentType} · Expiry {data.instrument.expiry} · Strike {money(data.instrument.strikePrice)} · Lot size {data.instrument.lotSize} · Tick {money(data.instrument.tickSize)} · Prices are {data.instrument.instrumentType === "FUT" ? "futures prices" : "option premiums"} per unit, not underlying prices.</p>
+        </details>}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-3">
         <div className="min-w-0">

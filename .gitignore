@@ -2,8 +2,8 @@
 
 # dependencies
 /node_modules
-/.groww-venv/
-/.groww-orders/
+/.upstox-venv/
+/.upstox-orders/
 __pycache__/
 *.pyc
 /.pnp

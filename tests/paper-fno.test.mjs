@@ -8,7 +8,7 @@ import { assertPaperEntryRisk, paperExitSuggestion, paperRiskReport } from "../s
 import { paperPriceKey } from "../src/lib/market/paper-instruments.ts";
 
 const now = Date.parse("2026-11-17T11:30:00+05:30");
-const instrument = { exchange: "NSE", tradingSymbol: "TEST99NOVFUT", growwSymbol: "NSE-TEST-23Nov99-FUT",
+const instrument = { exchange: "NSE", tradingSymbol: "TEST99NOVFUT", instrumentKey: "NSE-TEST-23Nov99-FUT",
   underlying: "TEST", instrumentType: "FUT", expiry: "2099-11-23", strikePrice: null, lotSize: 10, tickSize: 0.05 };
 const quote = (changes = {}) => ({ symbol: instrument.tradingSymbol, exchange: "NSE", product: "MIS", segment: "FNO",
   instrument, price: 100, tradeTime: now, ...changes });

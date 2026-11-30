@@ -1,7 +1,8 @@
+import { brokerMock, catalogUrl } from "./upstox-fixtures.mjs";
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { test } from "node:test";
-import { historicalRequests } from "../src/lib/groww/historical-requests.ts";
+import { historicalRequests } from "../src/lib/upstox/historical-requests.ts";
 import { calculateEntryTiming } from "../src/lib/market/entry-timing.ts";
 import { calculateIndicators } from "../src/lib/market/indicators.ts";
 import { PaperTradingError } from "../src/lib/market/paper-trading.ts";
@@ -50,18 +51,19 @@ function upstream(t, data = fixture(), { depthAge = 0, at = now, segment = "CASH
   let clock = at - depthAge;
   t.mock.method(Date, "now", () => clock);
   t.mock.method(historicalRequests, "run", async (_token, _signal, request) => request());
-  return t.mock.method(globalThis, "fetch", async (url, options) => {
-    if (String(url).startsWith("https://growwapi-assets.groww.in/")) return new Response([
-      "exchange,trading_symbol,groww_symbol,underlying_symbol,instrument_type,expiry_date,strike_price,lot_size,tick_size,segment",
+  return brokerMock(t, async (url, options) => {
+    if (String(url).startsWith("https://assets.upstox.com/")) return new Response([
+      "exchange,trading_symbol,upstox_symbol,underlying_symbol,instrument_type,expiry_date,strike_price,lot_size,tick_size,segment",
+      "NSE,TESTEQ,NSE-TESTEQ,,EQ,,,1,0.01,CASH",
       "NSE,TEST99NOVFUT,NSE-TEST-23Nov99-FUT,TEST,FUT,2099-11-23,,10,0.05,FNO",
       "NSE,TEST99NOV100CE,NSE-TEST-23Nov99-100-CE,TEST,CE,2099-11-23,100,10,0.05,FNO",
     ].join("\n"));
-    assert.equal(url.origin, "https://api.groww.in");
+    assert.equal(url.origin, "https://api.upstox.com");
     assert.equal(options.method, "GET");
-    if (url.pathname === "/v1/live-data/quote") return Response.json({ status: "SUCCESS", payload: data.payload });
-    assert.equal(url.pathname, "/v1/historical/candles");
-    assert.equal(url.searchParams.get("segment"), segment);
-    if (segment === "FNO") assert.ok(url.searchParams.get("groww_symbol").startsWith("NSE-TEST-23Nov99-"));
+    if (url.pathname === "/v2/market-quote/quotes") return Response.json({ status: "SUCCESS", payload: data.payload });
+    assert.ok(url.pathname.includes("/historical-candle"));
+    assert.ok(url.pathname.includes(segment === "FNO" ? "NSE_FO%7C" : "NSE_EQ%7C"));
+    if (segment === "FNO") assert.ok(url.pathname.includes("NSE_FO%7CTEST99NOV"));
     await setImmediate();
     clock = at;
     return Response.json({ status: "SUCCESS", payload: { candles: data.candles.map((bar) =>
@@ -82,7 +84,7 @@ test("F&O approval uses authoritative contract candle symbols, not CASH data or 
     symbol: "TEST99NOVFUT", exchange: "NSE", product: "MIS", segment: "FNO",
   }, "BUY", new AbortController().signal, now);
   assert.ok(calls.mock.calls.some(call => call.arguments[0] instanceof URL &&
-    call.arguments[0].searchParams.get("groww_symbol") === "NSE-TEST-23Nov99-FUT"));
+    call.arguments[0].pathname.includes("NSE_FO%7CTEST99NOVFUT")));
 });
 
 test("option bearish signals cannot approve uncovered paper SELL entries", async t => {
@@ -102,8 +104,8 @@ for (const side of ["BUY", "SELL"]) {
   test(`MIS ${side} requires actual matching technical rules, timing, depth and ORB/volume`, async (t) => {
     const calls = upstream(t, fixture(side === "SELL"));
     await approve(side);
-    assert.equal(calls.mock.callCount(), 2);
-    assert.equal(calls.mock.calls[1].arguments[0].searchParams.get("candle_interval"), "15minute");
+    assert.equal(calls.mock.calls.filter(call => String(call.arguments[0]) !== catalogUrl).length, 3);
+    assert.ok(calls.mock.calls.some(call => String(call.arguments[0]).includes("/minutes/15")));
   });
 }
 
@@ -113,7 +115,7 @@ test("delivery BUY uses previous completed daily candles, not today's forming ba
     open: 1, high: 1, low: 1, close: 1, volume: 1 });
   const calls = upstream(t, data);
   await approve("BUY", "CNC");
-  assert.equal(calls.mock.calls[1].arguments[0].searchParams.get("candle_interval"), "1day");
+  assert.ok(calls.mock.calls.some(call => String(call.arguments[0]).includes("/days/1/")));
 });
 
 test("cutoff denies new MIS entries at 15:20, and timing agrees while CNC remains eligible", async (t) => {
@@ -148,7 +150,7 @@ test("a request crossing the intraday cutoff cannot approve using its earlier st
   data.payload.last_trade_time = at;
   const calls = upstream(t, data, { at, depthAge: 2_000 });
   await assert.rejects(approve("BUY", "MIS", at - 1_000), denied(/15:20/));
-  assert.equal(calls.mock.callCount(), 2);
+  assert.equal(calls.mock.calls.filter(call => String(call.arguments[0]) !== catalogUrl).length, 3);
 });
 
 test("forming, future and off-session candles cannot manufacture indicator history", async (t) => {
@@ -209,6 +211,6 @@ test("a technical BUY cannot bypass missing same-slot volume confirmation", asyn
 
 test("upstream failure is a clear PAPER denial rather than fallback approval", async (t) => {
   upstream(t);
-  t.mock.method(globalThis, "fetch", async () => { throw new Error("offline"); });
+  brokerMock(t, async () => { throw new Error("offline"); });
   await assert.rejects(approve(), denied(/Authoritative quote, candle or depth evidence could not be loaded/));
 });

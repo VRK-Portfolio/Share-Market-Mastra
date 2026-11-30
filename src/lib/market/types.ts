@@ -48,7 +48,7 @@ export interface TechnicalAnalysis {
 
 export interface MarketAnalysis {
   segment?: MarketSegment;
-  instrument?: import("../groww/instrument-schemas.ts").FnoInstrument;
+  instrument?: import("../upstox/instrument-schemas.ts").FnoInstrument;
   fetchedAt?: string;
   symbol: string;
   exchange: "NSE" | "BSE";

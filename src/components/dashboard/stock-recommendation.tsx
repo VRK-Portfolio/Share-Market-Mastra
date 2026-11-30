@@ -29,7 +29,7 @@ export function StockRecommendation({ data, mode, onSessionExpired }: {
       setRecommendation(null);
       setError("");
       try {
-        const response = await fetch("/api/groww/recommendation", {
+        const response = await fetch("/api/upstox/recommendation", {
           method: "POST", cache: "no-store", signal: controller.signal,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ symbol: data.symbol, exchange: data.exchange, interval: data.interval, segment: data.segment ?? "CASH", mode }),
@@ -47,7 +47,7 @@ export function StockRecommendation({ data, mode, onSessionExpired }: {
         const parsed = recommendationResponseSchema.safeParse(body);
         if (!parsed.success || parsed.data.symbol !== data.symbol || parsed.data.exchange !== data.exchange ||
           parsed.data.interval !== data.interval || parsed.data.mode !== mode || parsed.data.segment !== (data.segment ?? "CASH") ||
-          (data.segment === "FNO" && parsed.data.instrument?.growwSymbol !== data.instrument?.growwSymbol)) {
+          (data.segment === "FNO" && parsed.data.instrument?.instrumentKey !== data.instrument?.instrumentKey)) {
           throw new Error("Gemini's response did not match the selected stock or analysis mode. Retry analysis.");
         }
         if (!controller.signal.aborted) setRecommendation(parsed.data);
@@ -121,7 +121,7 @@ export function StockRecommendation({ data, mode, onSessionExpired }: {
         <OrderReview key={recommendation.generatedAt} recommendation={recommendation} onSessionExpired={onSessionExpired} />
         <TradeCalculator result={recommendation} source="GEMINI" />
       </>}
-      <p className="mt-4 text-xs text-muted">AI-generated technical scenarios, not personalized investment advice or guaranteed targets. News and fundamentals are not included. Only public stock market data is sent to Google; your Groww token and portfolio are not sent. Each button-triggered analysis may incur Google API charges. Recommendations remain snapshots; click again to reassess newer prices.</p>
+      <p className="mt-4 text-xs text-muted">AI-generated technical scenarios, not personalized investment advice or guaranteed targets. News and fundamentals are not included. Only public stock market data is sent to Google; your Upstox token and portfolio are not sent. Each button-triggered analysis may incur Google API charges. Recommendations remain snapshots; click again to reassess newer prices.</p>
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import { loadMarketAnalysis } from "../groww/analysis.ts";
+import { loadMarketAnalysis } from "../upstox/analysis.ts";
 import { calculateEntryTiming } from "../market/entry-timing.ts";
 import { calculateIndicators } from "../market/indicators.ts";
 import { closedSessionCandles } from "../market/closed-candles.ts";
@@ -7,7 +7,7 @@ import { PaperTradingError } from "../market/paper-trading.ts";
 import { assessMarketDepth, calculatePriceActionConfluence } from "../market/price-action-confluence.ts";
 import { calculateTechnicalVerdict } from "../market/technical-verdict.ts";
 import { paperSegment } from "../market/paper-instruments.ts";
-import { getFnoInstruments } from "../groww/instruments.ts";
+import { getFnoInstruments } from "../upstox/instruments.ts";
 
 type Selection = { symbol: string; exchange: "NSE" | "BSE"; product: "MIS" | "CNC" | "NRML"; segment?: "CASH" | "FNO" };
 

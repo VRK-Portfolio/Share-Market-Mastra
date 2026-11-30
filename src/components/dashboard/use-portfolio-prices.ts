@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 import {
   portfolioInstrumentKey, portfolioInstrumentResolutionsSchema,
-} from "../../lib/groww/portfolio-instrument-schemas";
-import type { PortfolioInstrumentSelection } from "../../lib/groww/portfolio-instrument-schemas";
-import type { FeedSelection } from "../../lib/groww/live-schemas";
+} from "../../lib/upstox/portfolio-instrument-schemas";
+import type { PortfolioInstrumentSelection } from "../../lib/upstox/portfolio-instrument-schemas";
+import type { FeedSelection } from "../../lib/upstox/live-schemas";
 import { useInstrumentPrices } from "./use-instrument-prices";
 
 export function usePortfolioPrices(selections: PortfolioInstrumentSelection[], onSessionExpired: () => void) {
@@ -26,7 +26,7 @@ export function usePortfolioPrices(selections: PortfolioInstrumentSelection[], o
         const errors: Record<string, string> = {};
         for (let offset = 0; offset < requested.length; offset += 50) {
           const batch = requested.slice(offset, offset + 50);
-          const response = await fetch("/api/groww/portfolio-instruments", {
+          const response = await fetch("/api/upstox/portfolio-instruments", {
             method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
             body: JSON.stringify(batch), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(55_000)]),
           });
