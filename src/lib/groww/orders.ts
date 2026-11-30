@@ -1,13 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { getOrderInstrument } from "./instruments.ts";
-import { GrowwHttpError, growwErrorResponse, growwFailureDetails, growwJson } from "./client.ts";
+import { GrowwHttpError, growwErrorResponse, growwFailureDetails, growwFailureDetailsFromBody, growwJson } from "./client.ts";
 import { growwFnoQuoteSchema, growwQuoteSchema } from "./market-schemas.ts";
 import { holdingsResponseSchema, positionsResponseSchema } from "./portfolio-schemas.ts";
 import { clearSessionCookie, sessionResponseHeaders } from "./session.ts";
 import { orderPreviewSchema, onTickSize, parseBrokerOrder } from "./order-schemas.ts";
 import type { OrderPreview, OrderResult, OrderSelection } from "./order-schemas.ts";
 import { claimOrder, loadResult, storePreview, storeResult, wasAttempted } from "./order-store.ts";
+import { regularMarketSession } from "../market/market-session.ts";
 
 export class OrderValidationError extends Error {}
 
@@ -25,7 +26,7 @@ async function verifyRejectedSession(token: string, resource: string, details: {
   const reason = [details.code, details.message].filter(Boolean).join(": ").slice(0, 200);
   return Response.json({
     error: expired ? "Groww confirmed that your access token is invalid or expired. Reconnect, then check the order reference in Groww before reviewing another order."
-      : valid ? `Groww denied ${resource}, but confirmed your account token is valid. ${reason ? `${reason}. ` : ""}Check Groww's reported reason, Trading API subscription and order permissions. Your app session has been retained; no automatic order retry was made.`
+      : valid ? `Groww denied ${resource}, but confirmed your account token is valid. ${reason ? `${reason}. ` : ""}Check your Trading API subscription, order permissions and whitelisted static public IP in Groww API Keys. Your app session has been retained; no automatic order retry was made.`
       : `Groww rejected ${resource}, and account authentication could not be verified. ${reason ? `${reason}. ` : ""}Your session has been retained. Check the order reference in Groww; do not resubmit.`,
     sessionExpired: expired, stage: resource, upstreamStatus: 401,
     ...(details.code ? { upstreamCode: details.code } : {}),
@@ -51,9 +52,16 @@ async function verifyOrder(token: string, order: OrderSelection, signal: AbortSi
   url.search = new URLSearchParams({ trading_symbol: order.symbol, exchange: order.exchange, segment: order.segment }).toString();
   const quote = (order.segment === "FNO" ? growwFnoQuoteSchema : growwQuoteSchema).parse(await growwJson(url, token, "quote", signal));
   if (quote.price <= 0) throw new OrderValidationError("An actual positive quote is required before reviewing an order.");
-  if (order.orderType === "MARKET" && (quote.lastTradeTime === null || Date.now() - quote.lastTradeTime > 60_000 ||
-    quote.lastTradeTime > Date.now() + 5000)) {
-    throw new OrderValidationError("MARKET orders require a trade quote less than 60 seconds old. Refresh during the trading session or review a LIMIT order.");
+  const now = Date.now();
+  if (order.orderType === "MARKET" && (quote.lastTradeTime === null || now - quote.lastTradeTime > 60_000 ||
+    quote.lastTradeTime > now + 5000)) {
+    const time = quote.lastTradeTime === null ? "Groww did not provide a last-trade timestamp."
+      : quote.lastTradeTime > now + 5000 ? "Groww's last-trade timestamp is in the future; check the feed and server clock."
+        : `Last trade: ${new Date(quote.lastTradeTime).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST (${Math.ceil((now - quote.lastTradeTime) / 1000)} seconds old).`;
+    const guidance = regularMarketSession(now).phase !== "open"
+      ? "Outside regular equity/F&O hours (Mon-Fri 09:15-15:30 IST). Wait for a fresh trade in the next session. Check after-market order eligibility directly in Groww."
+      : "Wait for a new trade or review a LIMIT order at your chosen price. An illiquid contract or delayed feed can have no recent trades.";
+    throw new OrderValidationError(`MARKET orders require a trade quote no more than 60 seconds old. ${time} ${guidance} No order was submitted.`);
   }
   const exitOnly = order.side === "SELL" && (order.product === "CNC" || instrument.instrumentType === "CE" || instrument.instrumentType === "PE");
   if (exitOnly) {
@@ -94,9 +102,13 @@ function brokerResult(preview: OrderPreview, body: unknown, token: string): Orde
   const broker = parseBrokerOrder(body);
   if (broker.order_reference_id && broker.order_reference_id !== preview.reference) throw new Error("Broker reference mismatch.");
   if (broker.groww_order_id.includes(token)) throw new Error("Unsafe broker response.");
+  const reason = growwFailureDetailsFromBody({ error: broker.remark }, token).message?.slice(0, 200);
+  const rejected = broker.order_status === "REJECTED" || broker.order_status === "FAILED";
   return { reference: preview.reference, execution: "LIVE", state: "BROKER_REPORTED",
     brokerOrderId: broker.groww_order_id, brokerStatus: broker.order_status,
-    message: `Groww reported ${broker.order_status}. Acceptance is not proof of execution. Check fills and manage exits in Groww; no target, stop-loss or GTT order was submitted.` };
+    message: `Groww reported ${broker.order_status}. ${reason ? `${reason}. ` : ""}${rejected
+      ? "Check broker funds/margin, segment activation, order permissions and whitelisted static IP. Check order status before another order."
+      : "Acceptance is not proof of execution. Check fills and manage exits in Groww; no target, stop-loss or GTT order was submitted."}` };
 }
 async function saveResult(result: OrderResult) {
   try { await storeResult(result); }
@@ -142,14 +154,16 @@ export async function submitOrder(token: string, preview: OrderPreview): Promise
       console.error("Groww order submission returned a non-success HTTP status.", { reference: preview.reference, status: response.status });
       const result = unknownResult(preview);
       const details = await growwFailureDetails(response, token);
+      const reason = [details.code, details.message].filter(Boolean).join(": ").slice(0, 200);
       const authFailure = response.status === 401 ? await verifyRejectedSession(token, "order submission", details) : null;
       const authBody = authFailure ? z.object({
         error: z.string(), sessionExpired: z.boolean(), stage: z.string(), upstreamStatus: z.literal(401),
       }).parse(await authFailure.clone().json()) : null;
       if (response.status === 401 || response.status === 403) {
         result.state = "NOT_SUBMITTED";
-        const reason = [details.code, details.message].filter(Boolean).join(": ").slice(0, 200);
-        result.message = authBody?.error ?? `Groww denied order permissions. ${reason ? `${reason}. ` : ""}No automatic retry was made; check your Trading API subscription.`;
+        result.message = authBody?.error ?? `Groww denied order permissions. ${reason ? `${reason}. ` : ""}Check your Trading API subscription, order permissions and whitelisted static public IP in Groww API Keys. No automatic retry was made.`;
+      } else {
+        result.message = `Groww returned HTTP ${response.status} for order submission. ${reason ? `${reason}. ` : ""}Submission outcome is not confirmed. Check the order reference/status in Groww; do not resubmit.`;
       }
       await saveResult(result);
       return Response.json({ ...result, ...(authBody ? {
@@ -160,7 +174,16 @@ export async function submitOrder(token: string, preview: OrderPreview): Promise
       }, { status: authFailure?.status ?? (response.status === 403 ? 403 : 502),
         headers: authFailure?.headers ?? sessionResponseHeaders });
     }
-    const result = brokerResult(preview, await response.json(), token);
+    const body: unknown = await response.json();
+    if (body && typeof body === "object" && "status" in body && body.status === "FAILURE") {
+      const details = growwFailureDetailsFromBody(body, token);
+      const reason = [details.code, details.message].filter(Boolean).join(": ").slice(0, 200);
+      const result = unknownResult(preview);
+      result.message = `Groww returned an order failure. ${reason ? `${reason}. ` : ""}Check funds/margin, permissions and whitelisted static IP. Check Groww by reference before another order; the submission outcome is not confirmed.`;
+      await saveResult(result);
+      return Response.json(result, { status: 502, headers: sessionResponseHeaders });
+    }
+    const result = brokerResult(preview, body, token);
     await saveResult(result);
     return Response.json(result, { headers: sessionResponseHeaders });
   } catch (error) {

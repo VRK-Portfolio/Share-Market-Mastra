@@ -57,6 +57,10 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
   const forecastHistory = useMemo(() => forecastSnapshot ? buildFifteenMinuteHistory(forecastSnapshot) : null, [forecastSnapshot]);
   const forecastData = forecastSnapshot && live.tick ? applyLiveTick(forecastSnapshot, live.tick) : forecastSnapshot;
   const refreshCurrent = refreshStatus?.key === key ? refreshStatus : null;
+  const technicalSummary = displayData ? <TechnicalVerdict key={`technical:${key}:${mode}`} data={displayData} mode={mode}
+    compact historyData={data ?? undefined}
+    forecastData={forecastData} forecastHistory={forecastHistory} forecastLoading={valid && !forecastCurrent} forecastError={forecastCurrent?.error}
+    onSessionExpired={onSessionExpired} /> : loading && <div role="status" className="panel p-5 text-sm text-muted">Checking the setup for {normalized}...</div>;
   const missingVolumes = data?.candles.filter((candle) => candle.volume === null).length ?? 0;
   function updateUrl(nextSymbol: string, nextExchange = exchange, nextMode = mode) {
     const url = analysisLinkUrl(window.location.href, { symbol: nextSymbol, exchange: nextExchange, mode: nextMode, segment });
@@ -165,7 +169,8 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
     <div className="market-workspace min-w-0 space-y-3">
       <div aria-label="Selected stock analysis">
       <StockOverview
-        data={displayData} symbol={symbol} exchange={exchange} mode={mode} loading={loading} segment={segment}
+        data={displayData} symbol={symbol} exchange={exchange} mode={mode} interval={interval}
+        onIntervalChange={value => { setInterval(value); setRevision(current => current + 1); }} loading={loading} segment={segment}
         contract={contract} onContractChange={chooseContract}
         onSymbolChange={(value) => { setSymbol(value); updateUrl(value); setRevision((current) => current + 1); }}
         onExchangeChange={(value) => {
@@ -179,6 +184,7 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
         }}
         onModeChange={value => {
           setMode(value);
+          setInterval(value === "CNC" ? "1day" : "15minute");
           updateUrl(symbol, exchange, value);
           if (segment === "FNO") onFnoSelectionChange?.(contract, value === "NRML" ? "NRML" : "MIS");
         }}
@@ -204,14 +210,13 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
           <input type="checkbox" checked={autoRefresh} onChange={(event) => setAutoRefresh(event.target.checked)} />
           Auto-refresh F&amp;O · 30s
         </label>
-        <span role="status" className="text-muted">{refreshCurrent?.refreshing ? "Refreshing..." : autoRefresh ? "On" : "Off"}</span>
+        {refreshCurrent?.refreshing && <span role="status" className="text-muted">Refreshing...</span>}
         </div>}
         {live.error && <p role="alert" className="w-full break-words text-negative">{live.error}</p>}
         {refreshCurrent?.error && <p role="alert" className="w-full break-words text-negative">Snapshot refresh failed: {refreshCurrent.error} Last successful snapshot shown.</p>}
       </div>}
       {!normalized && <div role="status" className="rounded-xl border border-dashed border-line px-5 py-7">
-        <p className="text-sm font-semibold">Start with one {segment === "CASH" ? "stock" : "contract"}</p>
-        <p className="mt-1 text-xs text-muted">Search at least two characters above and choose a result. Price, chart and setup checks will appear here.</p>
+        <p className="text-sm font-semibold">Select a {segment === "CASH" ? "stock" : "contract"} to see its verdict.</p>
       </div>}
       {normalized && !valid && !pendingContract && <p role="alert" className="text-sm text-negative">Enter an exact stock trading symbol such as RELIANCE, TCS or M&amp;M.</p>}
       {loading && <p role="status" className="text-sm text-muted">Loading {normalized} quote, candles and indicators...</p>}
@@ -221,21 +226,26 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
         <p className="mt-2">Only complete OHLC prices are used; missing prices are not filled. Missing volume is not zero. Price-based indicators remain available, but session VWAP cannot confirm after missing volume until the next IST session.</p>
       </details>}
       {data && !data.candles.length && <p role="status" className="text-xs text-warning">No candle history. The quote is available, but indicators cannot confirm a setup.</p>}
-      {segment === "FNO" && contract && <OptionAnalytics key={JSON.stringify(contract)} instrument={contract}
-        data={displayData} mode={mode} onSessionExpired={onSessionExpired} />}
-      {valid && <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.25fr)_minmax(22rem,1fr)]">
-      <div className="min-w-0 space-y-3 lg:col-start-2 lg:row-start-1">
-      <PriceActionConfluence key={JSON.stringify([normalized, exchange, segment])} data={forecastData} mode={mode}
-        loading={valid && !forecastCurrent} error={forecastCurrent?.error} onSessionExpired={onSessionExpired} />
-      {displayData ? <TechnicalVerdict key={`technical:${key}:${mode}`} data={displayData} mode={mode}
-        forecastData={forecastData} forecastHistory={forecastHistory} forecastLoading={valid && !forecastCurrent} forecastError={forecastCurrent?.error}
-        onSessionExpired={onSessionExpired} /> : loading && <div role="status" className="panel p-5 text-sm text-muted">Checking the setup for {normalized}...</div>}
-      </div>
-      <div className="min-w-0 space-y-3 lg:col-start-1 lg:row-start-1">
-      <PriceChart data={data} interval={interval} onInterval={(value) => { setInterval(value); setRevision((current) => current + 1); }} />
+      {segment === "FNO" && contract && contract.instrumentType !== "FUT" && <OptionAnalytics key={JSON.stringify(contract)} instrument={contract}
+        data={displayData} historyData={data ?? undefined} mode={mode} onSessionExpired={onSessionExpired} />}
+      {valid && !(segment === "FNO" && contract && contract.instrumentType !== "FUT") && technicalSummary}
       {data && <IndicatorPanel data={data} mode={mode} referencePrice={displayData?.quote.price} />}
+      {valid && <div className="space-y-3">
+      <details className="workspace-details"><summary>Charts &amp; advanced analysis</summary>
+      <div className="mt-3 space-y-3">
+      {segment === "FNO" && contract && contract.instrumentType !== "FUT" && technicalSummary}
+      <details className="workspace-details"><summary>Price action &amp; market confirmation</summary>
+        <div className="mt-3"><PriceActionConfluence key={JSON.stringify([normalized, exchange, segment])} data={forecastData} mode={mode}
+          loading={valid && !forecastCurrent} error={forecastCurrent?.error} onSessionExpired={onSessionExpired} /></div>
+      </details>
+      <div className="grid min-w-0 gap-3 md:grid-cols-2">
+      <details className="workspace-details"><summary>Price chart &amp; timeframe</summary>
+        <div className="mt-3"><PriceChart data={data} interval={interval} onInterval={(value) => { setInterval(value); setRevision((current) => current + 1); }} /></div>
+      </details>
+      {data && <details className="workspace-details"><summary>Indicator rules &amp; historical results</summary>
+        <div className="mt-3"><IndicatorPanel data={data} mode={mode} referencePrice={displayData?.quote.price} compact={false} /></div>
+      </details>}
       </div>
-      </div>}
       <div className="grid items-start gap-3 md:grid-cols-2">
       {data && <details className="workspace-details">
         <summary>Session data &amp; market context</summary>
@@ -247,6 +257,9 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
         <div className="mt-3"><StockRecommendation key={`${key}:${mode}`} data={displayData} mode={mode} onSessionExpired={onSessionExpired} /></div>
       </details>}
       </div>
+      </div>
+      </details>
+      </div>}
     </div>
   );
 }

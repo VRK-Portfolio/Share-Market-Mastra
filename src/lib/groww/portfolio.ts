@@ -1,12 +1,12 @@
-import { holdingsResponseSchema, positionsResponseSchema } from "./portfolio-schemas.ts";
+import { fundsResponseSchema, holdingsResponseSchema, positionsResponseSchema } from "./portfolio-schemas.ts";
 import { growwErrorResponse, growwJson, requireGrowwSession } from "./client.ts";
 import { sessionResponseHeaders } from "./session.ts";
 
-export async function fetchPortfolio(request: Request, resource: "holdings" | "positions") {
+export async function fetchPortfolio(request: Request, resource: "holdings" | "positions" | "funds") {
   const token = requireGrowwSession(request);
   if (token instanceof Response) return token;
 
-  const url = new URL(`https://api.groww.in/v1/${resource}/user`);
+  const url = new URL(resource === "funds" ? "https://api.groww.in/v1/margins/detail/user" : `https://api.groww.in/v1/${resource}/user`);
   if (resource === "positions") {
     const segment = new URL(request.url).searchParams.get("segment");
     if (segment !== null) {
@@ -22,7 +22,7 @@ export async function fetchPortfolio(request: Request, resource: "holdings" | "p
 
   try {
     const data = await growwJson(url, token, resource, AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]));
-    const schema = resource === "holdings" ? holdingsResponseSchema : positionsResponseSchema;
+    const schema = resource === "holdings" ? holdingsResponseSchema : resource === "positions" ? positionsResponseSchema : fundsResponseSchema;
     const result = schema.safeParse(data);
     if (!result.success) {
       console.error(`Groww returned an unsuccessful or invalid ${resource} response.`);

@@ -1,25 +1,24 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { paperDatabase } from "../paper/database.ts";
-import { passwordHashPattern } from "./password.ts";
+import { terminalUsers, type TerminalUser } from "./users.ts";
 
 export const terminalCookieName = "terminal-session";
 export const terminalSessionMs = 8 * 60 * 60_000;
 export const authResponseHeaders = { "Cache-Control": "no-store, private" };
-type SessionRecord = { _id: string; version: string; expiresAt: Date };
+type SessionRecord = { _id: string; userId: string; version: string; expiresAt: Date };
 type AttemptRecord = { _id: string; attempts: number; expiresAt: Date };
 
 export function terminalConfiguration() {
-  const username = process.env.TERMINAL_ADMIN_USERNAME?.trim();
-  const passwordHash = process.env.TERMINAL_ADMIN_PASSWORD_HASH?.trim();
   const secret = process.env.TERMINAL_SESSION_SECRET;
-  if (!username || username.length > 100 || !passwordHash || !passwordHashPattern.test(passwordHash) || !secret || secret.length < 32) {
-    throw new Error("Terminal administrator login is not configured.");
+  if (!secret || secret.length < 32) {
+    throw new Error("Terminal session secret is not configured.");
   }
-  const version = createHmac("sha256", secret).update(`${username}\0${passwordHash}`).digest("hex");
-  return { username, passwordHash, version };
+  const version = createHmac("sha256", secret).update("terminal-login").digest("hex");
+  return { secret, version };
 }
-export function sameUsername(actual: string, expected: string) {
-  return timingSafeEqual(createHash("sha256").update(actual).digest(), createHash("sha256").update(expected).digest());
+export function terminalUserVersion(user: TerminalUser) {
+  return createHmac("sha256", terminalConfiguration().secret)
+    .update(`${user._id.toHexString()}\0${user.email}\0${user.passwordHash}`).digest("hex");
 }
 function tokenHash(token: string) { return createHash("sha256").update(token).digest("hex"); }
 function cookieToken(request: Request) {
@@ -47,18 +46,20 @@ export const terminalAuthStore = {
       return result.matchedCount === 1;
     }
   },
-  async create(version: string, now: number) {
+  async create(user: TerminalUser, now: number) {
     const token = randomBytes(32).toString("hex");
     const expiresAt = new Date(now + terminalSessionMs);
     const collection = (await paperDatabase()).collection<SessionRecord>("terminal_sessions");
     await collection.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
-    await collection.insertOne({ _id: tokenHash(token), version, expiresAt });
+    await collection.insertOne({ _id: tokenHash(token), userId: user._id.toHexString(), version: terminalUserVersion(user), expiresAt });
     return { token, expiresAt };
   },
-  async find(token: string, version: string, now: number) {
+  async find(token: string, now: number) {
     const collection = (await paperDatabase()).collection<SessionRecord>("terminal_sessions");
-    const record = await collection.findOne({ _id: tokenHash(token), version, expiresAt: { $gt: new Date(now) } }, { maxTimeMS: 8000 });
-    return record ? { expiresAt: record.expiresAt.toISOString() } : null;
+    const record = await collection.findOne({ _id: tokenHash(token), expiresAt: { $gt: new Date(now) } }, { maxTimeMS: 8000 });
+    if (!record || !record.userId) return null;
+    const user = await terminalUsers.findById(record.userId);
+    return user && record.version === terminalUserVersion(user) ? { expiresAt: record.expiresAt.toISOString() } : null;
   },
   async remove(token: string) {
     await (await paperDatabase()).collection<SessionRecord>("terminal_sessions").deleteOne({ _id: tokenHash(token) });
@@ -67,7 +68,8 @@ export const terminalAuthStore = {
 export async function terminalSession(request: Request) {
   const token = cookieToken(request);
   if (!token) return null;
-  return terminalAuthStore.find(token, terminalConfiguration().version, Date.now());
+  terminalConfiguration();
+  return terminalAuthStore.find(token, Date.now());
 }
 export async function revokeTerminalSession(request: Request) {
   const token = cookieToken(request);

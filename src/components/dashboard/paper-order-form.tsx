@@ -1,13 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { activePaperOrder, paperOrderRequestSchema, paperProtectionSchema } from "../../lib/market/paper-order-schemas";
 import { paperIntradayLeverage, paperQuoteError, paperRequiredMargin, positionKey } from "../../lib/market/paper-trading";
 import type { PaperAccount, PaperInstruction, PaperLivePrice, PaperQuote } from "../../lib/market/paper-trading";
 import { paperRiskPolicy, paperRiskReport, paperSuggestedQuantity } from "../../lib/market/paper-risk";
-import { CashStockPicker } from "./cash-stock-picker";
-import { FnoContractPicker } from "./fno-contract-picker";
+import { TradingInstrumentSelection } from "./trading-instrument-selection";
 import type { FnoInstrument } from "../../lib/groww/instrument-schemas";
 import { paperSegment } from "../../lib/market/paper-instruments";
 import { paperDefaultProtection } from "../../lib/market/paper-orders";
@@ -18,12 +18,15 @@ import { feeSources } from "../../lib/market/trade-calculator";
 import { money } from "./format";
 
 export type PaperSelection = { symbol: string; exchange: "NSE" | "BSE"; product: "MIS" | "CNC" | "NRML"; segment?: "CASH" | "FNO"; instrument?: FnoInstrument };
-export function PaperOrderForm({ selection, onSelection, quote, unavailable, disabled, busy, disabledReason, submitError, submitMessage, submit, onSessionExpired, account, prices, now }: {
+export type PaperReferencePlan = { entryPrice: number | null; exitPrice: number | null };
+export function PaperOrderForm({ selection, onSelection, quote, unavailable, disabled, busy, disabledReason, submitError, submitMessage, submit, onSessionExpired, account, prices, now, verdict, referencePlan }: {
   selection: PaperSelection; onSelection: (value: PaperSelection) => void; quote: PaperQuote | null;
   unavailable: string | null; disabled: boolean; submit: (instruction: PaperInstruction) => Promise<boolean>;
   busy: boolean; disabledReason: string | null; submitError: string; submitMessage: string;
   onSessionExpired: () => void;
   account: PaperAccount | null; prices: Record<string, PaperLivePrice>; now: number | null;
+  verdict?: ReactNode;
+  referencePlan?: PaperReferencePlan | null;
 }) {
   const [kind, setKind] = useState("MARKET");
   const [quantity, setQuantity] = useState(String(selection.instrument?.lotSize ?? 1));
@@ -69,6 +72,8 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
     }
   }
   const previewClosing = !!holding && Math.sign(holding.quantity) !== (entrySide === "BUY" ? 1 : -1);
+  const requiredFunds = previewNotional !== null && previewCharges !== null && units % lotSize === 0
+    ? (previewClosing ? previewCharges.total : paperRequiredMargin(selection.product, previewNotional, segment) + previewCharges.total) : null;
   const contractType = segment === "FNO" ? selection.instrument?.instrumentType : undefined;
   const option = contractType === "CE" || contractType === "PE";
   const buyUnavailable = contractType && kind === "BRACKET" && !(holding && holding.quantity < 0)
@@ -218,98 +223,91 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
       value={value} onChange={(event) => change(event.target.value)} /></label>;
   return <form noValidate className="paper-order-form" aria-label="Paper order entry"
     onSubmit={(event) => { event.preventDefault(); void place("BUY"); }}>
-    <h3 className="text-sm font-semibold">Place a paper order</h3>
-    <p className="mt-1 text-xs text-muted">Choose a {segment === "FNO" ? "contract" : "stock"}, set your quantity and practice a trade.</p>
-    <div className="paper-form-grid mt-4">
-      <div className="col-span-2 [&>.field-label]:min-w-0 [&>.field-label]:max-w-none">
-      {segment === "FNO" ? <FnoContractPicker key={selection.exchange} exchange={selection.exchange}
-        selected={selection.instrument ?? null} onSelect={instrument => {
-          onSelection({ ...selection, symbol: instrument?.tradingSymbol ?? "", instrument: instrument ?? undefined });
-          if (instrument) setQuantity(String(instrument.lotSize));
-        }} onSessionExpired={onSessionExpired} />
-        : <CashStockPicker symbol={selection.symbol} exchange={selection.exchange}
-          onSelect={(symbol) => onSelection({ ...selection, symbol })} onSessionExpired={onSessionExpired} />}
-      </div>
-      <label className="field-label">Exchange<select aria-label="Paper exchange" className="field mt-1 w-full" value={selection.exchange}
-        onChange={(event) => onSelection({ ...selection, exchange: event.target.value === "BSE" ? "BSE" : "NSE", symbol: "", instrument: undefined })}>
-        <option>NSE</option><option>BSE</option></select></label>
-      <label className="field-label">Holding period<select aria-label="Paper product" className="field mt-1 w-full" value={selection.product}
-        onChange={(event) => {
-          const product = event.target.value === "CNC" ? "CNC" : event.target.value === "NRML" ? "NRML" : "MIS";
-          if (product !== "CNC" && kind === "GTT") setKind("MARKET");
-          setError("");
-          onSelection({ ...selection, product });
-        }}>
-        <option value="MIS">Intraday (MIS)</option>{segment === "FNO" ? <option value="NRML">Overnight (NRML)</option> : <option value="CNC">Carry-forward (CNC)</option>}</select></label>
-    </div>
-    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-inset px-3 py-2.5 text-xs" role="status">
+    <TradingInstrumentSelection selection={selection} onSessionExpired={onSessionExpired} onSelection={next => {
+      if (next.product !== "CNC" && kind === "GTT") setKind("MARKET");
+      if (next.instrument && next.instrument.growwSymbol !== selection.instrument?.growwSymbol) setQuantity(String(next.instrument.lotSize));
+      setError("");
+      onSelection(next);
+    }} />
+    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs" role="status">
       <span className="text-muted">{selection.symbol ? `${selection.symbol} · ${selection.product === "MIS" ? "Intraday" : "Carry-forward"}` : `Choose a ${segment === "FNO" ? "contract" : "stock"} to see its live price`}</span>
       {selection.symbol && <span className="font-mono font-medium">{quote ? money(quote.price) : "Waiting for a fresh tick"}</span>}
     </div>
-    {contractType && <section aria-label="F&O action guide" className="mt-3 rounded-xl border border-accent/30 bg-accent/5 p-3 text-xs">
-      <h4 className="font-semibold">{contractType === "CE" ? "CE call: buying expresses a bullish view"
-        : contractType === "PE" ? "PE put: buying expresses a bearish view" : "Futures: long or short exposure"}</h4>
-      <p className="mt-2 text-muted">{option
-        ? `BUY opens or adds ${contractType} contracts. SELL only reduces or closes contracts you already own; it does not open a short option. A bearish view can mean buying PE, not pressing SELL.`
-        : "BUY opens/adds a bullish long, or closes an existing short. SELL opens/adds a bearish short, or closes an existing long. Close first before reversing."}</p>
-      <p className="mt-2 font-medium">{account ? <>Position in {selection.product} on {selection.exchange}: {Math.abs(holding?.quantity ?? 0)} units
-        {holding ? ` (${Math.abs(holding.quantity) / lotSize} lots, ${holding.quantity > 0 ? "long" : "short"})` : " (no position)"}. Quantities are units in whole lots.</>
-        : "Loading paper holdings before identifying open/close actions."}</p>
-      {option && <p className="mt-2 text-muted">To profit on a bought option, its premium must rise enough to cover entry and exit costs. An index move alone is not enough: time decay and volatility can reduce both CE and PE premiums. The displayed price is premium per unit, not the strike or index value.</p>}
-      <p className="mt-2 text-muted">These labels explain the order, not when to enter. Review the separate analysis on the trading page; no BUY/SELL recommendation or order is selected automatically.</p>
-    </section>}
-    <div className="paper-form-grid mt-4">
+    <div className="paper-ticket-body">
+    {verdict && <div className="paper-ticket-verdict">{verdict}</div>}
+    <div className="paper-ticket-controls">
+    <div className="paper-form-grid mt-2">
       <label className="field-label col-span-2">Order type<select aria-label="Paper order type" className="field mt-1 w-full" value={kind} onChange={(event) => setKind(event.target.value)}>
         <option value="MARKET">Market</option><option value="LIMIT">Limit (day)</option>
         {selection.product === "CNC" && <option value="GTT">GTT trigger + limit (CNC)</option>}
         <option value="BRACKET">Target + stop-loss exit</option></select></label>
-      <p className="-mt-1 col-span-2 text-[11px] leading-relaxed text-muted">
-        {kind === "MARKET" ? "Uses a fresh live price. Your final simulated fill may differ."
-          : kind === "LIMIT" ? `Fills at your limit price or better, while connected. ${selection.product === "MIS" ? "Intraday limits expire at 15:20 IST." : "Carry-forward day limits expire at 15:30 IST."}`
-            : kind === "GTT" ? "CNC only. Saved trigger + limit; runs while this terminal is open and connected."
-              : "Protect an existing position: SELL exits a long; BUY covers a short."}
-      </p>
-      <label className="field-label">{segment === "FNO" ? "Contract units" : "Number of shares"}<input id="paper-quantity" aria-label="Paper quantity" className="field mt-1 w-full" type="number"
+      <label className="field-label">{segment === "FNO" ? "Units" : "Quantity"}<input id="paper-quantity" aria-label="Paper quantity" className="field mt-1 w-full" type="number"
         min={lotSize} step={lotSize} required value={quantity} onChange={(event) => setQuantity(event.target.value)} /></label>
-      {selection.instrument && <p className="col-span-2 break-words text-[11px] text-muted">{selection.instrument.instrumentType} · Expiry {selection.instrument.expiry} · Lot {lotSize} · {units / lotSize} lots · Tick {money(selection.instrument.tickSize)}. Option SELL only closes owned contracts.</p>}
+      <div className="min-w-0 self-end pb-1" role="status" aria-label="Estimated required funds">
+        <p className="text-[10px] text-muted">{kind === "BRACKET" ? "Exit protection" : `Est. ${entrySide} ${previewClosing ? "fees" : "funds"}`}</p>
+        <p className="mt-1 break-words font-mono text-sm font-semibold text-accent">{kind === "BRACKET" ? "No entry funds"
+          : requiredFunds === null ? "--" : money(requiredFunds / 100)}</p>
+        {kind !== "BRACKET" && <p className="text-[10px] text-muted">{previewClosing ? "Collateral release excluded" : "Includes estimated fees"}</p>}
+      </div>
+      <dl className="col-span-2 grid grid-cols-2 gap-2 rounded-lg bg-inset p-2" aria-label="Verdict recommended prices">
+        <div className="min-w-0"><dt className="text-[10px] text-muted">Verdict entry</dt>
+          <dd className="mt-1 break-words font-mono text-sm font-semibold">{money(referencePlan?.entryPrice)}</dd></div>
+        <div className="min-w-0"><dt className="text-[10px] text-muted">Verdict exit target</dt>
+          <dd className="mt-1 break-words font-mono text-sm font-semibold">{money(referencePlan?.exitPrice)}</dd></div>
+        <div className="col-span-2 text-[10px] text-muted">Conditional reference, not an order fill.</div>
+      </dl>
+      {selection.instrument && <p className="col-span-2 text-[10px] text-muted">Lot {lotSize} · {units / lotSize} lots · {selection.instrument.instrumentType}</p>}
       {kind !== "MARKET" && kind !== "BRACKET" && priceField("Limit price (INR)", limit, setLimit)}
       {kind === "GTT" && <>
         {priceField("GTT trigger (INR)", trigger, setTrigger)}
         <label className="field-label col-span-2">Trigger condition<select className="field mt-1 w-full" value={direction} onChange={(event) => setDirection(event.target.value)}>
           <option value="UP">Price at or above trigger</option><option value="DOWN">Price at or below trigger</option></select></label>
       </>}
-      {kind !== "BRACKET" && <label className="col-span-2 flex min-h-10 items-center gap-2 text-xs">
-        <input type="checkbox" checked={protect} onChange={(event) => setProtect(event.target.checked)} />Attach target + stop-loss (optional)</label>}
+      {kind !== "BRACKET" && <label className="flex min-h-8 items-center gap-2 text-xs">
+        <input type="checkbox" checked={protect} onChange={(event) => setProtect(event.target.checked)} />Target + stop-loss</label>}
       {!protect && kind !== "BRACKET" && <p className="col-span-2 text-[11px] text-warning">No new target/stop will be attached. Existing linked protection is retained/resized; without it, the position has no automatic target/stop exit.</p>}
       {(protect || kind === "BRACKET") && <>
-        {kind !== "BRACKET" && <label className="field-label col-span-2">Protection direction<select aria-label="Protection direction"
+        {kind !== "BRACKET" && <label className="field-label">Direction<select aria-label="Protection direction"
           className="field mt-1 w-full" value={entrySide} onChange={(event) => setEntrySide(event.target.value === "SELL" ? "SELL" : "BUY")}>
           <option value="BUY">BUY / long</option><option value="SELL">SELL / short (where permitted)</option>
         </select></label>}
         <div>
           {priceField("Target price (INR)", target, value => setTargetEdit({ key: protectionKey, value }))}
           {defaults && <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
-            <span className="text-muted">Suggested: {money(defaults.targetPrice)}</span>
             <button type="button" className="text-accent underline" aria-label="Use suggested target price"
-              onClick={() => setTargetEdit({ key: protectionKey, value: defaults.targetPrice.toFixed(2) })}>Use</button>
+              onClick={() => setTargetEdit({ key: protectionKey, value: defaults.targetPrice.toFixed(2) })}>Use {money(defaults.targetPrice)}</button>
           </div>}
         </div>
         <div>
           {priceField("Stop-loss price (INR)", stop, value => setStopEdit({ key: protectionKey, value }))}
           {defaults && <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
-            <span className="text-muted">Suggested: {money(defaults.stopPrice)}</span>
             <button type="button" className="text-accent underline" aria-label="Use suggested stop-loss price"
-              onClick={() => setStopEdit({ key: protectionKey, value: defaults.stopPrice.toFixed(2) })}>Use</button>
+              onClick={() => setStopEdit({ key: protectionKey, value: defaults.stopPrice.toFixed(2) })}>Use {money(defaults.stopPrice)}</button>
           </div>}
         </div>
-        <div className="col-span-2 text-[11px] leading-relaxed text-muted">
+        <details className="col-span-2 text-[11px] leading-relaxed text-muted"><summary className="cursor-pointer">How suggested protection works</summary>
           <p>Suggested levels: {protectionSide === "BUY" ? "target +5%, stop -5%" : "target -5%, stop +5%"} from the {kind === "LIMIT" || kind === "GTT" ? "limit" : "fresh live"} price, rounded to the price tick. Type each price or click its Use button. Entered prices stay fixed as the reference changes.</p>
           {kind === "BRACKET" ? <p>Direction follows the existing position. SELL exits a long; BUY covers a short.</p>
             : <p>Set protection direction to match your intended Paper BUY/SELL action, then enter both prices. Review them in confirmation. Existing short-selling restrictions still apply.</p>}
           {!defaults && <p className="mt-1 text-warning">Suggested levels need a valid reference price{kind === "BRACKET" ? " and an existing position" : ""}, with positive, distinct prices after tick rounding. Wait for a live price or enter valid prices manually.</p>}
-        </div>
+        </details>
+        {!defaults && <p className="col-span-2 text-[11px] text-warning">Suggested levels unavailable. Wait for a fresh price or enter target and stop manually.</p>}
       </>}
     </div>
+    </div>
+    </div>
+    {previewError && <p role="alert" className="mt-2 text-xs text-negative">{previewError}</p>}
+    {risk && (risk.dailyLocked || risk.unprotected > 0) && <p role="status" className="mt-2 text-xs text-warning">
+      {risk.dailyLocked && "Daily loss guideline reached. "}{risk.unprotected} unprotected positions.
+    </p>}
+    {!!risk?.blockers.length && <p role="status" className="mt-2 text-xs text-warning">{risk.blockers.join(" ")} Advisory only.</p>}
+    <details className="workspace-details paper-ticket-more mt-2"><summary className="text-xs">Costs &amp; risk details{previewCharges && <span className="ml-2 font-mono">Fees {money(previewCharges.total / 100)}</span>}</summary>
+    {selection.instrument && <p className="mt-2 text-xs text-muted">
+      {selection.instrument.instrumentType} · Expiry {selection.instrument.expiry} · Lot {lotSize} · Tick {money(selection.instrument.tickSize)}.
+      Held: {account ? `${Math.abs(holding?.quantity ?? 0)} units` : "unavailable"}.
+      {option ? " BUY opens/adds options; SELL closes owned units only. Premium must rise enough to cover costs; spot direction alone is insufficient."
+        : " BUY opens/adds longs or closes shorts; SELL opens/adds shorts or closes longs. Close before reversing."}
+    </p>}
     {kind !== "BRACKET" && <div className="mt-4 rounded-xl border border-line p-3 text-xs" aria-label="Paper entry margin comparison">
       {hasEstimate ? <dl className="paper-metrics grid-cols-2">
         <div><dt>Selected {selection.product} collateral before charges</dt><dd className="text-base text-accent">{money(paperRequiredMargin(selection.product, entryValue, segment) / 100)}</dd></div>
@@ -324,8 +322,8 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
         <p className="mt-2 leading-relaxed text-muted">The stock price is the same for MIS and CNC on this exchange. New MIS entries use simulated 5x leverage; CNC uses full cash. Exits release saved collateral. This is not verified broker margin.</p>
       </details> : <p className="mt-3 text-[11px] text-muted">Futures reserve 100% of notional; option buys reserve 100% of premium, plus fees. No F&amp;O leverage or option writing. This is not actual broker margin.</p>}
     </div>}
-    {kind !== "BRACKET" && <section className="mt-4 rounded-xl border border-line p-3 text-xs" aria-label="Estimated paper charges">
-      <h3 className="font-semibold">Brokerage, taxes &amp; other charges</h3>
+    {kind !== "BRACKET" && <details className="workspace-details mt-4 text-xs" aria-label="Estimated paper charges">
+      <summary>Estimated charges {previewCharges && <span className="ml-2 font-mono">{money(previewCharges.total / 100)}</span>}</summary>
       <label className="mt-3 block text-muted">Charge preview side
         <select aria-label="Charge preview side" className="field mt-1 w-full" value={entrySide}
           onChange={event => setEntrySide(event.target.value === "SELL" ? "SELL" : "BUY")}>
@@ -348,8 +346,8 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
           <li><a href="https://www.bseindia.com/static/investors/claim-against-defaulter" target="_blank" rel="noreferrer" className="text-accent underline">BSE IPF contribution</a></li>
         </ul>
       </details>
-    </section>}
-    <div className="mt-4 rounded-xl border border-warning/30 p-3 text-xs" aria-label="Paper entry risk policy">
+    </details>}
+    <details className="workspace-details mt-4 text-xs" aria-label="Paper entry risk policy"><summary>Risk budget &amp; optional position sizing</summary>
       <p className="font-medium">Entry guidance · information only · <Link href="/risk" className="text-accent underline">Risk &amp; performance</Link></p>
       <p className="mt-2 text-muted">Optional guidelines: per trade 0.5% of live equity · Daily loss 1.5% · Combined open risk 2% · Per-stock/underlying gross exposure 20% (not margin). These do not block entries.</p>
       <p className="mt-2">Live equity: {risk?.equity != null ? money(risk.equity / 100) : "Awaiting fresh prices"} · Trade risk budget: {risk?.equity != null ? money(risk.equity * paperRiskPolicy.perTrade / 100) : "--"}</p>
@@ -373,16 +371,18 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
       <p className="mt-2 leading-relaxed text-muted">Indicator, depth, timing and opening-range analysis is informational, not required for paper entry. Strategy history/depth is not fetched for order approval. Fresh execution prices, sufficient funds, valid contracts/lots/ticks, regular-session hours and the 15:20 MIS square-off cutoff remain enforced. Sector, news and market-breadth context are not integrated.</p>
       <p className="mt-2 text-warning">Browser-only protection: attached stops and scheduled square-offs cannot execute while closed, offline or suspended. Gaps can exceed the risk guideline.</p>
       <p className="mt-2 text-muted">New fills use flat Rs20 brokerage per executed order plus itemized estimated taxes/charges and 0.05% adverse slippage. Existing cost-free and V1 history is unchanged; live broker execution is unchanged.</p>
-    </div>
-    {(protect || kind === "BRACKET") && <p className="mt-3 text-[11px] leading-relaxed text-muted">Long stop must be below target; the reverse applies to shorts. Attached entry protection covers the resulting position.</p>}
-    <div className="sticky bottom-0 -mx-4 mt-4 border-t border-line bg-panel px-4 pb-4 pt-3" aria-label="Paper order actions" aria-busy={pending}>
+    </details>
+    </details>
+    <div className="sticky bottom-0 -mx-3 mt-2 border-t border-line bg-panel px-3 pb-2 pt-2" aria-label="Paper order actions" aria-busy={pending}>
+    <p className="mb-2 text-[10px] text-warning">Browser-only exits need an open, connected terminal.</p>
     {pending ? <p role="status" className="mb-3 text-xs text-accent">Submitting or synchronizing the paper account. Waiting for server confirmation; do not submit again.</p>
       : feedbackError ? <p role="alert" className="paper-notice mb-3 max-h-32 overflow-y-auto text-xs text-negative">{feedbackError}</p>
       : outcome === "cancelled" ? <p role="status" className="mb-3 text-xs text-muted">Paper order cancelled. No order was submitted.</p>
       : submitMessage && <p role="status" className="paper-notice mb-3 max-h-32 overflow-y-auto text-xs text-positive">{submitMessage}</p>}
     {!pending && disabled && disabledReason && !feedbackError && <p role="status" className="mb-3 text-xs text-warning">{disabledReason}</p>}
     {unavailable && selection.symbol && <p role="status" className="mb-3 text-xs text-warning">{unavailable}{selection.product === "CNC" && " Pending GTT placement and cancellation do not require a live fill price."}</p>}
-    {(buyUnavailable || sellUnavailable) && <p role="status" className="mb-3 text-xs text-muted">{buyUnavailable || sellUnavailable}</p>}
+    {(buyUnavailable || sellUnavailable) && <p role="status" className="mb-2 text-[11px] text-muted">{option && sellUnavailable
+      ? "SELL closes owned options only. No option writing." : buyUnavailable || sellUnavailable}</p>}
     <div className="grid grid-cols-2 gap-3">
       <button type="submit" className="paper-trade-button border-positive/25 bg-positive/10 text-positive" disabled={disabled || pending || !!buyUnavailable || kind === "MARKET" && !!unavailable}>{submittingSide === "BUY" ? "Submitting BUY..." : pending ? "Updating account..." : buyAction}</button>
       <button type="button" className="paper-trade-button border-negative/25 bg-negative/10 text-negative" disabled={disabled || pending || !!sellUnavailable || kind === "MARKET" && !!unavailable}

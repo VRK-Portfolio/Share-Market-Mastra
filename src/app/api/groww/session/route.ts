@@ -3,8 +3,11 @@ import {
   isSameOrigin,
   sessionConfigurationError,
   sessionCookie,
+  sessionKey,
   sessionToken,
 } from "../../../../lib/groww/session.ts";
+import { connectionRequestSchema, generateGrowwAccessToken } from "../../../../lib/groww/auth.ts";
+import { growwErrorResponse } from "../../../../lib/groww/client.ts";
 
 const responseHeaders = { "Cache-Control": "no-store" };
 
@@ -82,11 +85,24 @@ export async function POST(request: Request) {
   } catch {
     return Response.json({ error: "A JSON request body is required." }, { status: 400, headers: responseHeaders });
   }
-  const accessToken = body && typeof body === "object" && "accessToken" in body
-    ? body.accessToken
-    : undefined;
-  if (typeof accessToken !== "string" || !/^[\x21-\x7E]{1,3000}$/.test(accessToken)) {
-    return Response.json({ error: "Enter a valid access token (without the Bearer prefix)." }, { status: 400, headers: responseHeaders });
+  const connection = connectionRequestSchema.safeParse(body);
+  if (!connection.success) {
+    return Response.json({ error: "Choose API-key connection or enter a valid access token (without the Bearer prefix). API keys and secrets must be configured on the server, not sent from the browser." }, { status: 400, headers: responseHeaders });
+  }
+  try {
+    sessionKey();
+  } catch {
+    return sessionConfigurationError();
+  }
+  let accessToken: string;
+  if ("method" in connection.data) {
+    try {
+      accessToken = await generateGrowwAccessToken(AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]));
+    } catch (error) {
+      return growwErrorResponse(error, "Unable to generate a Groww access token. Check your server configuration and daily API approval, then connect again.");
+    }
+  } else {
+    accessToken = connection.data.accessToken;
   }
 
   let cookie: string;
@@ -104,12 +120,14 @@ export async function POST(request: Request) {
         "X-API-VERSION": "1.0",
       },
       cache: "no-store",
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]),
     });
     if (!response.ok) {
       const status = response.status === 401 || response.status === 403 ? response.status : 502;
       return Response.json(
-        { error: status === 502 ? "Groww could not verify the token. Please try again." : "Groww rejected the access token. Generate a valid token and try again." },
+        { error: status === 502 ? "Groww could not verify the token. Please try again."
+          : "method" in connection.data ? "Groww rejected the generated token. Check your API key/secret and today's API approval, then connect again."
+            : "Groww rejected the access token. Generate a valid token and try again." },
         { status, headers: responseHeaders },
       );
     }

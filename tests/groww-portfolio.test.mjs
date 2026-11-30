@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, test } from "node:test";
 import { GET as holdings } from "../src/app/api/groww/holdings/route.ts";
 import { GET as positions } from "../src/app/api/groww/positions/route.ts";
+import { GET as funds } from "../src/app/api/groww/funds/route.ts";
 import { sessionCookie } from "../src/lib/groww/session.ts";
 import { POST as resolvePortfolioInstruments } from "../src/app/api/groww/portfolio-instruments/route.ts";
 import { freshLivePrice, portfolioLiveMark, portfolioLiveTotals } from "../src/lib/market/live-prices.ts";
@@ -145,6 +146,66 @@ function request(resource, query = "", cookie = sessionCookie(token)) {
     headers: cookie ? { Cookie: cookie.split(";")[0] } : {},
   });
 }
+
+test("funds fetches Groww clear cash in rupees using the private session without caching or paper values", async t => {
+  const upstream = t.mock.method(globalThis, "fetch");
+  for (const cash of [12345.67, 0, -12.34]) {
+    upstream.mock.mockImplementation(async () => Response.json({
+      status: "SUCCESS", payload: { clear_cash: cash, collateral_available: 7000, adhoc_margin: 1500 },
+    }));
+    const response = await funds(request("funds"));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { status: "SUCCESS", payload: { clear_cash: cash } });
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const [url, options] = upstream.mock.calls.at(-1).arguments;
+    assert.equal(url.href, "https://api.groww.in/v1/margins/detail/user");
+    assert.deepEqual(options.headers, { Accept: "application/json", Authorization: `Bearer ${token}`, "X-API-VERSION": "1.0" });
+    assert.equal(options.method, "GET");
+    assert.equal(options.cache, "no-store");
+    assert.ok(options.signal instanceof AbortSignal);
+  }
+});
+
+test("missing, malformed or failed Groww balances never become zero or a paper-money fallback", async t => {
+  const log = t.mock.method(console, "error", () => {});
+  const upstream = t.mock.method(globalThis, "fetch");
+  for (const body of [
+    { status: "SUCCESS", payload: {} }, { status: "SUCCESS", payload: { clear_cash: null } },
+    { status: "SUCCESS", payload: { clear_cash: "5000" } }, { status: "SUCCESS" },
+    { status: "FAILURE", payload: { clear_cash: 0 } },
+  ]) {
+    upstream.mock.mockImplementation(async () => Response.json(body));
+    const response = await funds(request("funds"));
+    assert.equal(response.status, 502);
+    const result = await response.json();
+    assert.ok(result.error);
+    assert.equal(result.payload, undefined);
+  }
+  upstream.mock.mockImplementation(async () => { throw new TypeError(token); });
+  const failure = await funds(request("funds"));
+  assert.equal(failure.status, 502);
+  assert.ok(!(await failure.text()).includes(token));
+  assert.ok(!JSON.stringify(log.mock.calls).includes(token));
+});
+
+test("funds requires authentication and exposes permission/rate errors rather than an invented balance", async t => {
+  const upstream = t.mock.method(globalThis, "fetch");
+  assert.equal((await funds(request("funds", "", ""))).status, 401);
+  assert.equal(upstream.mock.callCount(), 0);
+  for (const status of [401, 403, 429]) {
+    upstream.mock.mockImplementation(async () => Response.json({
+      status: "FAILURE", error: { message: `Fund access denied for ${token}` },
+    }, { status }));
+    const response = await funds(request("funds"));
+    assert.equal(response.status, status);
+    assert.equal(response.headers.has("set-cookie"), status === 401);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const body = await response.json();
+    assert.ok(body.error);
+    assert.equal(body.payload, undefined);
+    assert.ok(!JSON.stringify(body).includes(token));
+  }
+});
 
 for (const [resource, GET, item] of [["holdings", holdings, holding], ["positions", positions, position]]) {
   test(`${resource} uses the encrypted session and official endpoint/headers without caching`, async (t) => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import type { AnalysisMode, MarketAnalysis } from "../../lib/market/types";
 import { backtestTechnicalRules } from "../../lib/market/backtest";
 import { decimal, money } from "./format";
@@ -8,10 +8,11 @@ import { IndicatorInfo, InfoTooltip } from "./indicator-info";
 import { calculateTechnicalVerdict } from "../../lib/market/technical-verdict";
 import type { IndicatorName } from "../../lib/market/technical-verdict";
 
-export function IndicatorPanel({ data, mode, referencePrice = data?.quote.price }: {
-  data: MarketAnalysis | null; mode: AnalysisMode; referencePrice?: number;
+export function IndicatorPanel({ data, mode, referencePrice = data?.quote.price, compact = true }: {
+  data: MarketAnalysis | null; mode: AnalysisMode; referencePrice?: number; compact?: boolean;
 }) {
-  const backtest = useMemo(() => data ? backtestTechnicalRules(data, mode) : null, [data, mode]);
+  const titleId = useId();
+  const backtest = useMemo(() => data && !compact ? backtestTechnicalRules(data, mode) : null, [data, mode, compact]);
   const verdict = data ? calculateTechnicalVerdict(
     referencePrice === undefined ? data : { ...data, quote: { ...data.quote, price: referencePrice } }, mode,
   ) : null;
@@ -37,10 +38,10 @@ export function IndicatorPanel({ data, mode, referencePrice = data?.quote.price 
     : ["EMA20", "EMA50", "RSI", "MACD", "SUPERTREND", "ATR", "VWAP"];
 
   return (
-    <section className="panel p-4" aria-labelledby="indicators-title">
+    <section className="panel p-4" aria-labelledby={titleId}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 id="indicators-title" className="text-sm font-semibold">Indicator snapshot</h2>
-        <span className="text-[10px] text-muted">i = decision reference</span>
+        <h2 id={titleId} className="text-sm font-semibold">Technical indicators</h2>
+        <span className="text-[10px] text-muted">Snapshot · {data?.interval}</span>
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Code-calculated indicator evidence">
         {order.map((indicator) => {
@@ -50,12 +51,13 @@ export function IndicatorPanel({ data, mode, referencePrice = data?.quote.price 
           return <article key={indicator} className="min-w-0 rounded-xl border border-line bg-inset p-2">
             <div className="flex items-center justify-between gap-1"><h3 className="text-[11px] text-muted">{card.label}</h3><IndicatorInfo name={indicator} /></div>
             <p className={`mb-1 break-words font-mono text-lg font-semibold tracking-tight ${card.tone}`}>{card.value}</p>
-            <p className="text-[10px] text-muted">{card.note}</p>
+            {!compact && <p className="text-[10px] text-muted">{card.note}</p>}
             <p className={`mt-2 text-[10px] font-semibold ${signal === "BULLISH" ? "text-positive" : signal === "BEARISH" ? "text-negative" : "text-muted"}`}>{signal}</p>
-            {assessment && <p className="mt-1 text-[10px] leading-relaxed text-muted">{assessment.explanation}</p>}
+            {!compact && assessment && <p className="mt-1 text-[10px] leading-relaxed text-muted">{assessment.explanation}</p>}
           </article>;
         })}
       </div>
+      {!compact && <>
       {data && verdict && <details className="mt-3 text-xs text-muted">
         <summary className="cursor-pointer">Rules, freshness &amp; risk notes</summary>
         <p className="mt-3">Rule: price and EMA20/50 ordering, RSI (55-70 BUY / 30-45 SELL), MACD and SuperTrend must all agree. MIS also requires VWAP. Neutral, missing or conflicting signals mean HOLD; ATR is not a directional vote.</p>
@@ -103,6 +105,7 @@ export function IndicatorPanel({ data, mode, referencePrice = data?.quote.price 
         </details>
       </details>}
       {data && <details className="mt-3 text-[11px] text-muted"><summary className="cursor-pointer">{data.candles.length} candles · {data.interval}{data.fetchedAt ? ` · ${new Date(data.fetchedAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })} IST` : ""}</summary><p className="mt-2">technicalindicators · calculated from Groww OHLCV. &quot;--&quot; means insufficient history or unavailable volume. Indicators change only when the returned candle data changes, not on every LTP tick.</p></details>}
+      </>}
     </section>
   );
 }

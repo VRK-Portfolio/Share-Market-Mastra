@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { calculateTechnicalVerdict } from "../../lib/market/technical-verdict";
 import type { AnalysisMode, MarketAnalysis } from "../../lib/market/types";
 import { decimal, money } from "./format";
@@ -13,12 +13,22 @@ import { FifteenMinuteOutlook } from "./fifteen-minute-outlook";
 import type { FifteenMinuteHistory } from "../../lib/market/fifteen-minute-outlook";
 import { VerdictDuration } from "./verdict-duration";
 import { verdictTimingContext } from "../../lib/market/verdict-duration";
+import { TradeTiming } from "./trade-timing";
+import type { PaperReferencePlan } from "./paper-order-form";
 
-export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, forecastLoading, forecastError, onSessionExpired }: {
+export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, forecastLoading, forecastError, onSessionExpired, paper = false,
+  compact = false, historyData, holdingEntryPrice, onReferencePlanChange }: {
   data: MarketAnalysis; mode: AnalysisMode; onSessionExpired: () => void;
   forecastData: MarketAnalysis | null; forecastLoading: boolean; forecastError?: string;
   forecastHistory: FifteenMinuteHistory | null;
+  paper?: boolean;
+  compact?: boolean;
+  historyData?: MarketAnalysis;
+  holdingEntryPrice?: number;
+  onReferencePlanChange?: (plan: PaperReferencePlan) => void;
 }) {
+  const titleId = useId();
+  const Heading = holdingEntryPrice !== undefined ? "h5" : paper ? "h4" : "h2";
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 5000);
@@ -29,54 +39,64 @@ export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, fo
   const bullish = verdict.directionalSignals.filter((item) => item.signal === "BULLISH").length;
   const bearish = verdict.directionalSignals.filter((item) => item.signal === "BEARISH").length;
   const balance = verdict.directionalBalance;
-  const movement = verdict.priceMovement;
-  const priceSubject = data.instrument?.instrumentType === "CE" || data.instrument?.instrumentType === "PE"
-    ? "Option premium" : "Price";
   const timing = (data.segment ?? "CASH") === "CASH" ? calculateEntryTiming(data, verdict, now) : null;
-  const action = verdict.exitOnly ? "EXIT / AVOID" : verdict.decision === "HOLD" || timing?.status === "WAIT" ? "WAIT" : verdict.decision;
+  const action = verdict.exitOnly ? "EXIT / AVOID" : timing?.status === "WAIT" && verdict.decision !== "HOLD" ? "WAIT" : verdict.decision;
   const tone = action === "BUY" ? "text-positive" : action === "SELL" ? "text-negative" : "text-warning";
-  return <section className="panel p-4" aria-labelledby="technical-verdict-title">
+  const recommendedEntry = verdict.entryPrice;
+  const recommendedExit = verdict.targetPrices[0] ?? null;
+  useEffect(() => {
+    onReferencePlanChange?.({ entryPrice: recommendedEntry, exitPrice: recommendedExit });
+  }, [onReferencePlanChange, recommendedEntry, recommendedExit]);
+  if (paper) return <section className="panel p-2" aria-labelledby={titleId}>
+    <div className="flex items-center justify-between gap-2"><Heading id={titleId} className={`text-xl font-semibold ${tone}`}>{action}</Heading>
+      <span className="text-[10px] text-muted">Advisory · {mode}</span></div>
+    <details className="mt-2 text-[11px]"><summary className="cursor-pointer">Entry {money(verdict.entryPrice)} · Exit {money(verdict.targetPrices[0])}</summary>
+      <TradeTiming data={data} historyData={historyData} plan={verdict} now={now}
+        entryAllowed={action === "BUY" || action === "SELL"} compact />
+    </details>
+    {(!verdict.dataReady || verdict.exitOnly || action === "WAIT") && <p role="status" className="text-[11px] text-warning">
+      {verdict.exitOnly ? "Exit owned units only; no new short." : action === "WAIT" ? "Entry timing not cleared." : verdict.reasons[0] ?? verdict.summary}
+    </p>}
+    <details className="mt-2 text-[11px]"><summary className="cursor-pointer">Signal details</summary>
+      <p className="mt-2">{verdict.summary}</p>
+      <p className="mt-1">Bullish {decimal(balance.bullishPercent)}% · Bearish {decimal(balance.bearishPercent)}% · Neutral {decimal(balance.neutralPercent)}%
+        {balance.unavailablePercent > 0 && ` · Unavailable ${decimal(balance.unavailablePercent)}%`}</p>
+      <p className="text-muted">Indicator balance, not win odds.</p>
+      <ul className="mt-2 space-y-1">{verdict.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+    </details>
+  </section>;
+  return <section className="panel p-4" aria-labelledby={titleId}>
     <div className="flex items-start justify-between gap-3">
       <div>
-        <p className="eyebrow">Trend-rule decision</p>
-        <h2 id="technical-verdict-title" className={`mt-1 text-3xl font-semibold tracking-tight ${tone}`}>{action}</h2>
+        <p className="eyebrow">{holdingEntryPrice !== undefined ? "Holding signal" : paper ? "Paper trade verdict" : "Technical verdict"}</p>
+        <Heading id={titleId} className={`mt-1 text-3xl font-semibold tracking-tight ${tone}`}>{action}</Heading>
       </div>
       <div className="text-right text-[11px] text-muted">
         <p>{mode} · {data.interval}</p>
-        <p className="mt-1">Rules, not AI</p>
-        <p className="mt-1">Signal: <span className="font-semibold text-foreground">{verdict.decision}</span></p>
+        {action !== verdict.decision && <p className="mt-1">Signal: <span className="font-semibold text-foreground">{verdict.decision}</span></p>}
       </div>
     </div>
-    <VerdictDuration kind="technical" context={verdictTimingContext(data, mode)} decision={verdict.dataReady ? verdict.decision : null} />
-    <p role="status" className="mt-3 text-xs leading-relaxed">{verdict.exitOnly
+    <TradeTiming data={data} historyData={historyData} plan={verdict} now={now}
+      entryAllowed={action === "BUY" || action === "SELL"} holdingEntryPrice={holdingEntryPrice}
+      exitNow={holdingEntryPrice !== undefined && verdict.exitOnly} />
+    {(verdict.exitOnly || action === "WAIT" || !verdict.dataReady) && <p role="status" className="mt-3 text-xs text-warning">{verdict.exitOnly
       ? "Bearish setup: exit an existing long or avoid entry. Do not open a new short."
       : action === "WAIT" && verdict.decision !== "HOLD"
         ? "The rule signal has a reference plan, but entry timing is not cleared."
-        : verdict.summary}</p>
+        : verdict.reasons[0] ?? verdict.summary}</p>}
     <div className="mt-4">
-      <div className="mb-3 rounded-xl border border-line p-3" aria-label="Directional bias and signal percentages">
-        <p className="text-[11px] text-muted">Directional bias · separate from entry approval</p>
-        <p className={`mt-1 text-lg font-semibold ${balance.bias === "BULLISH" ? "text-positive" : balance.bias === "BEARISH" ? "text-negative" : "text-warning"}`}>
-          {balance.bias}
-        </p>
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold">
+      <div className="mb-3" aria-label="Directional bias and signal percentages">
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold">
           <span className="text-positive">Bullish {decimal(balance.bullishPercent)}%</span>
           <span className="text-negative">Bearish {decimal(balance.bearishPercent)}%</span>
           <span className="text-muted">Neutral {decimal(balance.neutralPercent)}%</span>
           {balance.unavailablePercent > 0 && <span className="text-warning">Unavailable {decimal(balance.unavailablePercent)}%</span>}
         </div>
-        <p className="mt-2 text-xs">
-          {priceSubject} movement vs previous close: {movement
-            ? `${movement.direction} (${movement.changePercent > 0 ? "+" : ""}${decimal(movement.changePercent)}%)`
-            : "UNAVAILABLE"}
-        </p>
-        <p className={`mt-2 text-[11px] ${verdict.dataReady ? "text-muted" : "text-warning"}`}>
-          {verdict.dataReady
-            ? "Percentages are shares of required indicator checks, not win probabilities. A directional bias or rising price can still have a HOLD entry decision."
-            : "Snapshot percentages and price movement only; data checks failed, so no current directional bias is confirmed."}
-          {priceSubject === "Option premium" && " Direction refers to this contract's premium, not the underlying index."}
-        </p>
+        <p className="mt-1 text-[10px] text-muted">Indicator balance · not win odds</p>
       </div>
+      {!compact && <>
+      <details className="text-xs">
+      <summary className="cursor-pointer font-medium">Indicator agreement</summary>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-semibold">Signal agreement</h3>
         <p className="text-[10px] text-muted">Bullish {bullish}/{verdict.directionalSignals.length} · Bearish {bearish}/{verdict.directionalSignals.length}</p>
@@ -90,30 +110,19 @@ export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, fo
       <p className={`mt-2 text-[11px] ${verdict.dataReady ? "text-muted" : "text-warning"}`}>{verdict.dataReady
         ? "Data checks passed. All directional rules must agree."
         : verdict.reasons[0] ?? "Data checks failed. Refresh market data."}</p>
+      </details>
+      </>}
     </div>
-    <div className="my-4 border-y border-line py-3" aria-label="Reference risk plan">
-    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-      <h3 className="text-xs font-semibold">Reference plan</h3>
-      <span className="text-[10px] text-muted">{verdict.exitOnly ? "Exit only" : action === "WAIT" ? "Not cleared for entry" : "Conditional, not an order"}</span>
-    </div>
-    {verdict.decision === "HOLD" || verdict.exitOnly ? <p className="text-xs text-muted">
-      {verdict.exitOnly ? "No new entry, short targets or stop plan." : "Entry, stop and targets stay unavailable until a valid setup is confirmed."}
-    </p> : <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
-      {[
-        { label: "Entry", value: money(verdict.entryPrice) },
-        { label: "Stop-loss", value: money(verdict.stopLoss) },
-        { label: "Targets · 2R / 3R", value: verdict.targetPrices.map(money).join(" / ") },
-        { label: "Reward / risk · target 1", value: verdict.riskRewardRatio === null ? "--" : `${decimal(verdict.riskRewardRatio)} : 1` },
-      ].map(({ label, value }) => <div key={label} className="min-w-0">
-        <dt className="text-[10px] text-muted">{label}</dt><dd className="mt-1 break-words font-mono text-sm font-semibold">{value}</dd>
-      </div>)}
-    </dl>}
-    </div>
-    <FifteenMinuteOutlook analysis={forecastData} history={forecastHistory}
+    {holdingEntryPrice === undefined && <details className="workspace-details mt-3"><summary>Decision details</summary>
+    <FifteenMinuteOutlook analysis={forecastData} history={forecastHistory} compact
       plan={data.interval === "15minute" ? verdict : null} now={now} loading={forecastLoading} error={forecastError} />
-    {timing && <EntryTiming timing={timing} now={now} />}
+    {timing && <details className="workspace-details mt-3">
+      <summary>Entry timing checks</summary><EntryTiming timing={timing} now={now} />
+    </details>}
     <details className="mt-3 text-xs" aria-label="Decision checks">
       <summary className="cursor-pointer font-medium">Why this decision? · {verdict.reasons.length} checks</summary>
+      <VerdictDuration kind="technical" context={verdictTimingContext(data, mode)} decision={verdict.dataReady ? verdict.decision : null} />
+      <p className="mt-2 text-xs">{verdict.summary}</p>
       <p className={`mt-2 text-xs ${verdict.dataReady ? "text-positive" : "text-warning"}`}>{verdict.dataReady
         ? "Data quality and freshness checks passed." : "Data quality or freshness checks failed; signal agreement cannot override them."}</p>
       <p className="mt-2 text-xs text-muted">Bullish {bullish}/{verdict.directionalSignals.length} · Bearish {bearish}/{verdict.directionalSignals.length}. All checks must agree; these counts are not a profit probability. ATR sizes risk and is not a directional vote.</p>
@@ -137,11 +146,11 @@ export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, fo
             </>}
       <details className="mt-3 text-xs text-muted"><summary className="cursor-pointer">Range assumptions - not guaranteed prices</summary><p className="mt-2">Heuristic continuation ranges, not guaranteed prices, calibrated confidence intervals or the 2R/3R trade targets. At 15 minutes: bullish range = price - 0.5xATR to price + ATR; bearish is the inverse; neutral is +/-ATR. At 30 minutes distances scale by sqrt(2). Ranges can be exceeded. No model calls or orders are triggered.</p></details>
     </details>
-    <details className="workspace-details mt-3">
+    </details>}
+    {!paper && holdingEntryPrice === undefined && <details className="workspace-details mt-3">
     <summary>Review order &amp; position size</summary>
     <OrderReview key={`${data.fetchedAt}:${mode}`} recommendation={verdict} onSessionExpired={onSessionExpired} />
     <TradeCalculator result={verdict} source="TECHNICAL" />
-    </details>
-    <p className="mt-3 text-[10px] text-muted">Not a profit forecast. Orders, stops &amp; targets are never placed automatically.</p>
+    </details>}
   </section>;
 }

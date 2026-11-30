@@ -6,11 +6,12 @@ import type { FnoInstrument } from "../../lib/groww/instrument-schemas";
 import { money } from "./format";
 import { IndexOptionGuide } from "./index-option-guide";
 
-export function FnoContractPicker({ exchange, selected, onSelect, onSessionExpired }: {
+export function FnoContractPicker({ exchange, selected, onSelect, onSessionExpired, compact = false }: {
   exchange: "NSE" | "BSE";
   selected: FnoInstrument | null;
   onSelect: (instrument: FnoInstrument | null) => void;
   onSessionExpired: () => void;
+  compact?: boolean;
 }) {
   const id = useId();
   const list = useRef<HTMLUListElement>(null);
@@ -98,7 +99,7 @@ export function FnoContractPicker({ exchange, selected, onSelect, onSessionExpir
   return (
     <div className="field-label min-w-0 flex-1 sm:max-w-md"
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-      <div ref={guide} className="relative mb-3"
+      <div ref={guide} className={compact ? "relative float-right" : "relative mb-3"}
         onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setGuideOpen(false); }}
         onKeyDown={event => {
           if (event.key === "Escape" && guideOpen) {
@@ -106,14 +107,14 @@ export function FnoContractPicker({ exchange, selected, onSelect, onSessionExpir
           }
         }}>
       <button ref={guideButton} type="button" aria-expanded={guideOpen} aria-controls={`${id}-guide`} className="secondary-button w-full text-xs"
-        onClick={() => { setOpen(false); setGuideOpen(value => !value); }}>{guideOpen ? "Hide option guide" : "Find stock / index options near spot"}</button>
-      {guideOpen && <div id={`${id}-guide`} className="absolute left-0 right-0 top-full z-40 mt-1 max-h-[70vh] overflow-y-auto overscroll-contain rounded-xl border border-line bg-panel p-3 text-foreground shadow-xl"><IndexOptionGuide key={exchange} exchange={exchange} selected={selected}
+        onClick={() => { setOpen(false); setGuideOpen(value => !value); }}>{compact ? "Guide" : guideOpen ? "Hide option guide" : "Find stock / index options near spot"}</button>
+      {guideOpen && <div id={`${id}-guide`} className={`${compact ? "fixed inset-x-6 top-1/4 max-h-[60vh]" : "absolute left-0 right-0 top-full mt-1 max-h-[70vh]"} z-40 overflow-y-auto overscroll-contain rounded-xl border border-line bg-panel p-3 text-foreground shadow-xl`}><IndexOptionGuide key={exchange} exchange={exchange} selected={selected}
         onSessionExpired={onSessionExpired} onSelect={instrument => {
           setFilters({ q: instrument?.tradingSymbol ?? "", type: "ALL", expiry: "", strike: "", page: 1 });
           setOpen(false); setActive(0); onSelect(instrument);
         }} /></div>}
       </div>
-      <label htmlFor={id}>Selected contract</label>
+      <label htmlFor={id}>{compact ? "Contract" : "Selected contract"}</label>
       <div className="relative mt-2">
         <input id={id} role="combobox" aria-label="Selected contract" aria-autocomplete="list"
           aria-expanded={expanded} aria-controls={expanded ? `${id}-list` : undefined}

@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { freshPaperPrice, paperPositionMark, paperProductSummary, paperQuoteError, positionKey } from "../../lib/market/paper-trading";
 import type { PaperQuote } from "../../lib/market/paper-trading";
 import { activePaperOrder } from "../../lib/market/paper-order-schemas";
@@ -10,9 +9,11 @@ import { paperExitSuggestion, paperRiskReport } from "../../lib/market/paper-ris
 import { usePaperTrading } from "./use-paper-trading";
 import { usePaperPrices } from "./use-paper-prices";
 import { PaperOrderForm } from "./paper-order-form";
+import { LiveOrderForm } from "./live-order-form";
 import { PaperOrderHistory } from "./paper-order-history";
 import { PaperEntryQualityPanel } from "./paper-entry-quality";
-import type { PaperSelection } from "./paper-order-form";
+import { PaperVerdict } from "./paper-verdict";
+import type { PaperReferencePlan, PaperSelection } from "./paper-order-form";
 import { money } from "./format";
 import { Icon } from "./icons";
 import { paperPriceKey, paperSegment } from "../../lib/market/paper-instruments";
@@ -36,10 +37,17 @@ export function PaperTrading({ connected, onSessionExpired, segment = "CASH", wo
   const content = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<PaperView>("trade");
+  const [execution, setExecution] = useState<"PAPER" | "LIVE">("PAPER");
   const paper = usePaperTrading(connected, onSessionExpired);
   const [selection, setSelection] = useState<PaperSelection>(workspaceSelection ?? { symbol: "", exchange: "NSE", product: "MIS",
     ...(segment === "FNO" ? { segment: "FNO" } : {}) });
   const [workspaceSource, setWorkspaceSource] = useState(workspaceSelection);
+  const referenceKey = JSON.stringify([selection.symbol, selection.exchange, selection.product, segment, selection.instrument?.growwSymbol]);
+  const [reference, setReference] = useState<{ key: string; plan: PaperReferencePlan } | null>(null);
+  const onReferencePlanChange = useCallback((plan: PaperReferencePlan) => {
+    setReference(previous => previous?.key === referenceKey && previous.plan.entryPrice === plan.entryPrice &&
+      previous.plan.exitPrice === plan.exitPrice ? previous : { key: referenceKey, plan });
+  }, [referenceKey]);
   // Keep the account and automation mounted while resetting only the ticket's selection.
   if (workspaceSource !== workspaceSelection) {
     setWorkspaceSource(workspaceSelection);
@@ -145,13 +153,16 @@ export function PaperTrading({ connected, onSessionExpired, segment = "CASH", wo
       ...(quote.segment === "FNO" ? { segment: "FNO" } : {}),
       side, quantity: units, ...(quote.quoteProof ? { quoteProof: quote.quoteProof } : {}) });
   }
+  const verdict = <PaperVerdict selection={selection} tick={selectedTick} enabled={connected && open && (execution === "LIVE" || view === "trade")}
+    onSessionExpired={onSessionExpired} onReferencePlanChange={onReferencePlanChange} />;
+  const referencePlan = reference?.key === referenceKey && connected && open ? reference.plan : null;
   return <>
     <button ref={launcher} type="button" className="paper-trading-launcher"
-      aria-label={open ? "Minimize paper trading" : "Open paper trading"} aria-haspopup="dialog"
+      aria-label={open ? "Minimize trading" : "Open paper and actual trading"} aria-haspopup="dialog"
       aria-controls={popupId} aria-expanded={open} onClick={togglePopup}>
       <Icon name="chart" className="size-5" />
-      <span className="hidden sm:inline">Paper trading</span><span className="sm:hidden">Paper</span>
-      <span className="hidden rounded-full bg-white/15 px-2 py-1 text-[10px] sm:inline">{launcherStatus}</span>
+      <span className="hidden sm:inline">Trading</span><span className="sm:hidden">Trade</span>
+      <span className={`hidden rounded-full px-2 py-1 text-[10px] sm:inline ${execution === "LIVE" ? "bg-negative text-white" : "bg-white/15"}`}>{execution === "LIVE" ? "REAL MONEY" : launcherStatus}</span>
       {needsAttention && <span aria-hidden="true" className="absolute right-0 top-0 size-2.5 rounded-full bg-warning ring-2 ring-panel sm:hidden" />}
     </button>
     {!open && needsAttention && <p role="status" className="sr-only">Paper trading needs attention. Open paper trading to review.</p>}
@@ -160,40 +171,44 @@ export function PaperTrading({ connected, onSessionExpired, segment = "CASH", wo
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); minimizePopup(); }
       }}>
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line bg-inset px-4 py-3">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line bg-inset px-3 py-2">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/12 text-accent"><Icon name="chart" className="size-5" /></span>
           <div className="min-w-0">
-            <h2 id={titleId} className="text-sm font-semibold">Paper trading · {segment === "FNO" ? "F&O" : "Stocks"}</h2>
-            <p className="mt-1 text-[11px] text-muted">Shared practice balance. {segment} orders shown.</p>
+            <h2 id={titleId} className="text-sm font-semibold">{execution === "LIVE" ? "Actual trading" : "Paper trading"} · {segment === "FNO" ? "F&O" : "Stocks"}</h2>
           </div>
         </div>
-        <button ref={minimize} type="button" className="icon-button shrink-0" aria-label="Minimize paper trading" onClick={minimizePopup}>
+        <button ref={minimize} type="button" className="icon-button shrink-0" aria-label="Minimize trading" onClick={minimizePopup}>
           <Icon name="close" className="size-4" />
         </button>
       </div>
-      <div className="shrink-0 px-4 pb-3 pt-4">
-        <dl className="grid grid-cols-2 gap-3 text-xs">
-          <div className="paper-balance-card border-accent/20 bg-accent/5">
-            <dt className="text-muted">Available cash</dt>
-            <dd className="mt-2 break-all font-mono text-lg font-semibold">{account ? money(account.cash / 100) : "--"}</dd>
-            <dd className="mt-1 text-[10px] text-muted">Shared across stocks and F&amp;O</dd>
+      <div role="group" aria-label="Trading execution mode" className="grid shrink-0 grid-cols-2 gap-2 border-b border-line px-3 py-2">
+        <button type="button" aria-pressed={execution === "PAPER"} className={`secondary-button text-xs ${execution === "PAPER" ? "border-accent text-accent" : ""}`}
+          onClick={() => setExecution("PAPER")}>Paper trading</button>
+        <button type="button" aria-pressed={execution === "LIVE"} className={`secondary-button text-xs ${execution === "LIVE" ? "border-negative text-negative" : ""}`}
+          onClick={() => setExecution("LIVE")}>Actual trading</button>
+      </div>
+      {execution === "PAPER" && <>
+      <div className="shrink-0 px-3 py-2">
+        <dl className="grid grid-cols-2 gap-3 text-[11px]">
+          <div className="min-w-0">
+            <dt className="text-muted">Paper cash</dt>
+            <dd className="break-all font-mono text-base font-semibold">{account ? money(account.cash / 100) : "--"}</dd>
           </div>
-          <div className="paper-balance-card">
-            <dt className="text-muted">Open P&amp;L</dt>
-            <dd className={`mt-2 break-all font-mono text-lg font-semibold ${!account || totalPnl === null ? "text-muted" : totalPnl >= 0 ? "text-positive" : "text-negative"}`}>
+          <div className="min-w-0">
+            <dt className="text-muted">Paper open P&amp;L</dt>
+            <dd title={`${markedCount}/${positions.length} ${segment} positions with fresh prices`} className={`break-all font-mono text-base font-semibold ${!account || totalPnl === null ? "text-muted" : totalPnl >= 0 ? "text-positive" : "text-negative"}`}>
               {!account ? "--" : totalPnl === null ? "Awaiting prices" : money(totalPnl / 100)}
             </dd>
-            <dd className="mt-1 text-[10px] text-muted">{markedCount}/{positions.length} {segment} positions with fresh prices</dd>
           </div>
         </dl>
-        <button type="button" className="mt-3 flex items-center gap-2 text-[11px] text-muted" onClick={() => showView("account")}>
+        <button type="button" className="mt-1 flex items-center gap-2 text-[10px] text-muted" onClick={() => showView("account")}>
           <span aria-hidden="true" className={`size-1.5 rounded-full ${connected && automation && automationOwner && !needsAttention ? "bg-positive" : "bg-warning"}`} />
-          {!connected ? "Connect Groww to start" : needsAttention ? "Account needs attention" : automation && automationOwner ? "Browser-only automation active" : "Automation inactive in this tab"}
+          {!connected ? "Offline" : needsAttention ? "Needs attention" : automation && automationOwner ? "Automation on" : "Automation paused"}
           <span className="underline underline-offset-2">Manage</span>
         </button>
-        <p className="mt-2 text-[11px] text-warning">Browser-only exits stop when closed, offline or suspended. {risk ? `${risk.unprotected} unprotected positions.` : "Protection status unavailable."} {risk?.dailyLocked && "Daily loss guideline reached (information only)."}</p>
-        <Link href="/risk" className="mt-2 inline-block text-[11px] text-accent underline">Open risk &amp; performance</Link>
+        {risk && (risk.unprotected > 0 || risk.dailyLocked) && <p role="status" className="mt-1 text-[11px] text-warning">
+          {risk.unprotected > 0 && `${risk.unprotected} unprotected positions. `}{risk.dailyLocked && "Daily loss guideline reached."}
+        </p>}
       </div>
       <div role="tablist" aria-label="Paper trading sections" className="paper-navigation"
         onKeyDown={(event) => {
@@ -215,7 +230,9 @@ export function PaperTrading({ connected, onSessionExpired, segment = "CASH", wo
           </button>;
         })}
       </div>
-      <section ref={content} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-label="Paper trading">
+      </>}
+      <section ref={content} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-label={execution === "LIVE" ? "Actual trading" : "Paper trading"}>
+    <div hidden={execution !== "PAPER"}>
     {(view !== "trade" && (paper.error || paper.message) || formError || live.error) && <div className="space-y-2 px-4 pt-3 text-xs">
       {view !== "trade" && paper.error && <p role="alert" className="paper-notice text-negative">{paper.error}</p>}
       {formError && <p role="alert" className="paper-notice text-negative">{formError}</p>}
@@ -223,12 +240,11 @@ export function PaperTrading({ connected, onSessionExpired, segment = "CASH", wo
       {view !== "trade" && paper.message && <p role="status" className="paper-notice text-positive">{paper.message}</p>}
     </div>}
     <div role="tabpanel" id={`${popupId}-trade-panel`} aria-labelledby={`${popupId}-trade-tab`} hidden={view !== "trade"} tabIndex={0} className="paper-view">
-    {segment === "FNO" && workspaceSelection && <p className="mb-3 text-xs text-muted">
-      Trading-page contract: {workspaceSelection.symbol} · {workspaceSelection.product}. Prefilled when selected or when opening this ticket.
-      {positionKey(selection) !== positionKey(workspaceSelection) && <button type="button" className="ml-1 text-accent underline"
-        onClick={() => setSelection(workspaceSelection)}>Use trading-page contract</button>}
-    </p>}
+    {segment === "FNO" && workspaceSelection && positionKey(selection) !== positionKey(workspaceSelection) &&
+      <button type="button" className="mb-2 text-xs text-accent underline" onClick={() => setSelection(workspaceSelection)}>Use trading-page contract</button>}
     <PaperOrderForm key={segment === "FNO" ? workspaceSelection ? positionKey(workspaceSelection) : "FNO" : "CASH"} selection={selection} onSelection={setSelection} quote={quote} unavailable={unavailable}
+      verdict={execution === "PAPER" ? verdict : null}
+      referencePlan={view === "trade" ? referencePlan : null}
       account={account} prices={live.prices} now={now}
       busy={paper.busy} submitError={paper.error} submitMessage={paper.message}
       disabledReason={!connected ? "Connect Groww before placing a paper order." : paper.busy ? "A paper account update is in progress."
@@ -398,6 +414,11 @@ export function PaperTrading({ connected, onSessionExpired, segment = "CASH", wo
             {order.fillPrice ? ` · Filled ${money(order.fillPrice / 100)}` : ""}: {order.reason}
           </p>)}
       </details>
+    </div>
+    </div>
+    <div hidden={execution !== "LIVE"} className="paper-view">
+      <LiveOrderForm selection={selection} onSelection={setSelection} quote={quote} connected={connected} active={open && execution === "LIVE"}
+        onSessionExpired={onSessionExpired} verdict={execution === "LIVE" ? verdict : null} referencePlan={referencePlan} />
     </div>
       </section>
     </dialog>

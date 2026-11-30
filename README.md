@@ -12,7 +12,8 @@ npm run dev
 ```
 
 Open http://localhost:3000 and sign in with the administrator credentials set
-above. Connect Groww with a generated access token to load your
+above. Connect Groww using a server-configured API key/secret after daily approval
+(or a manually generated access token) to load your
 portfolio and search actual stock data. A server-side session secret and the
 appropriate Groww Trading API / market-data permissions are required.
 
@@ -68,31 +69,46 @@ the last trading session when markets are closed. This is not investment advice.
 
 ## Private terminal login
 
-Run `npm run setup:terminal-login` locally. It prompts for an administrator
-username and a hidden password, then updates only these values in the ignored
-`.env`:
+Configure MongoDB in the ignored `.env`, then run `npm run setup:terminal-login`
+locally. It prompts for an email, display name and hidden password, and saves an
+application user in the MongoDB `users` collection:
 
 ```dotenv
-TERMINAL_ADMIN_USERNAME=<administrator username>
-TERMINAL_ADMIN_PASSWORD_HASH=<generated salted scrypt hash>
+MONGODB_URI=<your MongoDB connection string>
+MONGODB_DB=stock_terminal_paper
 TERMINAL_SESSION_SECRET=<generated random secret>
 ```
 
-The password is not saved in plaintext. Prefer at least 12 unique characters;
-the setup accepts a minimum of five characters, but short passwords remain
-unsafe even with hashing and throttling. Do not pass passwords as command-line
-arguments, commit the configuration or use `NEXT_PUBLIC_*` variables. Configure
-`MONGODB_URI` and `MONGODB_DB` as described below; MongoDB is required for login,
-not only paper trading. Its database user needs permission to create the
-authentication collections and TTL indexes.
+The user document contains `_id`, `name`, lowercase `email` (uniquely indexed)
+and `passwordHash` (bcrypt, cost 12). Passwords require at least 12 characters
+and at most 72 UTF-8 bytes. No plaintext password is stored. The database is
+created on the first write if absent. MongoDB connection/Atlas credentials are
+server credentials, **not** website login credentials. Do not pass passwords
+as command-line arguments, commit configuration or use `NEXT_PUBLIC_*` variables.
+The database user needs permission to create collections and indexes.
 
-Copy these three administrator settings and MongoDB settings into the server
+Copy the terminal session secret and MongoDB settings into the server
 environment on Render/Vercel (or `.env.production` for Docker), then restart or
 redeploy. Use HTTPS in production; production cookies are Secure, HttpOnly and
-SameSite=Strict. Running setup again rotates the hash and secret and invalidates
-existing administrator sessions. All instances must share the same settings.
+SameSite=Strict. All instances must share the same secret and database.
 There is no public registration or password-reset endpoint: rerun setup locally
-and redeploy the new settings to change/recover administrator access.
+with the same email to replace its credentials and invalidate that user's sessions.
+Every user in this collection can access the private terminal; there is no role
+restriction or separate per-terminal-user broker/account tenancy.
+
+To migrate the previous environment-based administrator without choosing a new
+password, run `npm run setup:terminal-login -- --migrate-existing` once. This
+creates `trader@example.com` using the existing server-side password hash and
+never overwrites an existing user. Legacy scrypt hashes are verified and upgraded
+to bcrypt on successful login (passwords over bcrypt's 72-byte limit retain
+scrypt until reset). `TERMINAL_ADMIN_USERNAME` and
+`TERMINAL_ADMIN_PASSWORD_HASH` are no longer used for runtime login.
+
+`POST /api/auth/login` accepts JSON `{ "email": "...", "password": "..." }`.
+Success returns `{ "authenticated": true, "expiresAt": "..." }` and sets the
+HttpOnly session cookie; it never returns a password hash or token in JSON.
+Invalid credentials return 401, malformed input 400, throttling 429, and
+database/configuration failures 503. The existing sign-in page uses this API.
 
 Unauthenticated page requests redirect to `/login`; data APIs return 401 before
 reaching Groww, trading or paper-account handlers. Only the login/logout endpoints,
@@ -103,7 +119,9 @@ that check out of prerendering and runtime prefetches. Terminal responses are
 not publicly cached. A valid Groww cookie alone cannot unlock the terminal.
 
 Successful login creates a random opaque, eight-hour cookie; MongoDB stores only
-its SHA-256 token hash, expiry and a credential-version marker. Expired sessions
+its SHA-256 token hash, user ID, expiry and a credential-version marker. Deleting
+the user, changing its email/password hash or rotating the session secret
+invalidates existing sessions. Expired sessions
 are rejected immediately, independently of TTL cleanup. **Sign out** revokes the
 server record and clears both the terminal and Groww cookies. Logging in also
 clears any previous Groww connection so broker access must be explicitly connected
@@ -119,7 +137,7 @@ temporarily lock out the administrator, so use an upstream firewall for public
 exposure. Authentication configuration or database failure denies access with an
 explicit error rather than disabling login protection.
 
-Authentication uses `terminal_sessions` and `terminal_login_attempts` collections
+Authentication uses `users`, `terminal_sessions` and `terminal_login_attempts` collections
 in the configured application database, separate from paper ledgers. Existing
 Groww connection, trading eligibility and per-Groww-user paper-account rules remain
 unchanged after administrator login. For external health probes, use the public
@@ -189,11 +207,62 @@ The **Paper trading** panel starts each new account with INR 1,00,000 virtual ca
 Open it from the fixed **Paper trading** button at the bottom-right of the workspace.
 The chatbot-style popup separates **Trade**, **Positions**, **Orders**, **History**
 and **Account** into focused tabs. Available cash and live open P&L stay visible
-above the tabs. Trade contains the order form; Positions shows entry/live prices
+above the tabs. Trade shows instrument selection, then its verdict and entry/exit
+plan, followed by order controls.
+Advice loads only while the Trade tab is open, uses existing technical/option rules,
+and updates from live ticks. **Refresh verdict** reloads indicator snapshots;
+this display never approves, blocks or submits a paper order. Option assumptions
+are independent of the ticket's quantity and entry fields. Contract explanations,
+charge breakdowns and optional risk sizing are expandable; execution errors,
+protection warnings and confirmations remain visible. Positions shows entry/live prices
 and profit/loss with expandable margin details; Orders shows waiting triggers.
 Account holds synchronization, automation, simulation rules and the confirmed
 reset action. Use Left/Right arrows or Home/End to navigate the tabs with a keyboard.
 The popup scrolls independently and the workspace remains interactive.
+The Trade tab uses a minimal ticket: compact balance/navigation, selection,
+verdict and order controls. On wider screens the verdict and controls sit side
+by side to minimize scrolling; smaller screens stack them. Costs, risk details
+and option expiry probability are expandable. Protection inputs, execution
+errors and browser-only exit warnings remain visible. Expanding details or
+viewing long history lists can still require scrolling.
+The minimal paper verdict keeps entry/exit prices visible; its stop and timing
+plan, signal evidence and assumptions expand on demand. On phones the ticket
+uses nearly the full viewport. Entered order target/stop fields stay visible.
+Estimated opening funds (collateral plus fees) sit beside quantity/units and
+update as quantity, price, product or preview side changes. Closing previews
+show fees instead of implying a new collateral requirement. Verdict-recommended
+entry and exit-target prices appear immediately below quantity; unavailable
+recommendations show `--` and never reuse another instrument's plan.
+The same popup now has **Paper trading** (default) and **Actual trading** modes.
+Actual trading uses the Groww account, not paper cash, and does not depend on
+paper-account synchronization. Select a stock/contract, side, product, units and
+MARKET/LIMIT type, then **Review actual BUY/SELL**, authorize the reviewed order,
+and **Confirm actual BUY/SELL**. Switching modes alone never submits an order.
+The review API rechecks quotes, contract lots/ticks and exit-only inventory;
+confirmation uses an immutable review and a durable duplicate-submission claim.
+Actual mode shows order value, not broker-required margin or paper collateral.
+Its **Groww available cash** header reads `clear_cash` directly from Groww's
+[user margin API](https://groww.in/trade-api/docs/curl/margin) through the
+authenticated, uncached `/api/groww/funds` endpoint. Groww reports this in
+rupees; it is not taken from the paper account or calculated from holdings.
+The balance reloads when actual mode opens, after an order result/status change,
+or with **Refresh balance**. Missing/failed balances show `--` with the error,
+never a simulated balance or fabricated zero. This cash snapshot is not the
+withdrawable balance, a margin quote or a guarantee of order acceptance.
+No live target, stop-loss, GTT, automatic square-off or cancellation is attached:
+manage real positions and exits in Groww. Paper automation remains paper-only.
+Minimizing or switching modes retains the live review/result in the mounted popup.
+An unresolved/open order blocks a new live review in that ticket; use **Check
+actual order status**. Save the reference before confirming, especially before
+reloading or leaving the page. A timeout/UNKNOWN outcome is never retried
+automatically; check Groww by reference before placing another order.
+Live setup/troubleshooting expands on failures: activate the Trading API
+subscription/order permissions, enable the relevant segment, fund the account,
+and whitelist the server's outbound **static public IP** in
+[Groww API Keys](https://groww.in/trade-api/api-keys), not `127.0.0.1`.
+For localhost, obtain a static public IP from your ISP and use that network.
+Keep local order storage writable and persistent. Broker rejection reasons are
+shown when provided; a successful login/feed alone does not verify order access.
 Use its close button, the launcher again, or Escape
 inside the popup to minimize it. Draft form inputs, live subscriptions and enabled
 automation stay active while minimized or switching tabs; neither pauses automation.
@@ -623,11 +692,33 @@ holdings and the older order-review PAPER simulation receipts.
 1. Generate a random secret using `openssl rand -hex 32`, then set
    `GROWW_SESSION_SECRET` in `.env.local` (at least 32 characters). See
    [.env.example](./.env.example). Restart the app after configuring it.
-2. Click **Connect Groww** in the header, paste the generated access token
-   without the `Bearer` prefix, and click **Connect**.
-3. The server verifies the token using Groww's read-only
+2. Create an API key and secret at [Groww API Keys](https://groww.in/trade-api/api-keys).
+   Set `GROWW_API_KEY` and `GROWW_API_SECRET` once in your server's `.env` or
+   `.env.local`, then restart the app. These are separate from
+   `GROWW_SESSION_SECRET`; never use a `NEXT_PUBLIC_` prefix, paste credentials
+   into chat or put real values in `.env.example`.
+3. Click **Connect Groww** in the header. Use **Approve access in Groww** for
+   Groww's daily approval, then click **Connect Groww** in the dialog.
+   The backend calls `POST /v1/token/api/access` with `key_type: "approval"`,
+   the epoch-seconds timestamp and Groww's documented SHA-256 checksum of
+   `API_SECRET + timestamp`. The key stays in the server's Authorization header;
+   the secret is not sent to Groww or the browser.
+4. The server verifies the generated token using Groww's read-only
    `GET /v1/user/detail` endpoint before creating the session. Holdings and
    positions load automatically once connected, including on page reload.
+
+**Daily routine:** approve API access on Groww and click **Connect Groww**.
+No token copy/paste is needed, but this does not bypass Groww's daily approval.
+Token generation happens only on an explicit connect action, never on a page
+refresh, focus event or order failure. Groww documents authentication rate limits
+and a 150-request daily token-generation cap; no automatic retry is made.
+Missing configuration, denied approval and inactive/invalid responses are shown
+explicitly and never create a session. This server-configured flow is for this
+private terminal owner's Groww account, not a multi-user OAuth login service.
+
+The **Manual access token (fallback)** disclosure retains the previous method:
+paste a generated access token without `Bearer`, then **Connect with token**.
+See [Groww's authentication documentation](https://groww.in/trade-api/docs/curl#step-2-authentication).
 
 The token is encrypted using AES-256-GCM in an HttpOnly, SameSite=Strict cookie
 (Secure in production). It is never stored in localStorage or returned to client
@@ -639,8 +730,10 @@ must share the same secret; changing it invalidates existing cookies.
 
 Session endpoints:
 
-- `POST /api/groww/session`: JSON `{ "accessToken": "..." }`; validates and saves
-  the token, returning `{ "connected": true }` without exposing profile data.
+- `POST /api/groww/session`: JSON `{ "method": "API_KEY" }` generates a token
+  using server-only credentials; `{ "accessToken": "..." }` remains the manual
+  fallback. Both verify the token before returning `{ "connected": true }`,
+  without exposing credentials, token-generation responses or profile data.
 - `GET /api/groww/session/status`: checks the saved cookie and returns
   `{ "connected": boolean }` (it does not revalidate the token with Groww).
 - `DELETE /api/groww/session`: clears the cookie. This does not revoke the token
@@ -713,12 +806,15 @@ The terminal no longer offers saved-scenario controls, monitoring or notificatio
 Previously saved browser records are not deleted, but are no longer loaded or
 processed. Scenario ranges are not calibrated forecasts or guaranteed prices.
 
-The decision-focused workspace keeps stock/mode selection, LTP, day change and
-trade/snapshot times above the analysis. Desktop puts price action and compact
-indicator cards beside the setup decision, agreement checks, reference risk plan
-and entry timing. Mobile puts the decision first, then the chart.
-Indicator snapshot combines all seven indicator values, rule signals and evidence
-explanations in one set of cards, with the selected mode's indicators first.
+The verdict-first workspace keeps stock/mode selection, LTP, day change and
+trade/snapshot times above the decision. Verdict, directional percentages and
+reference levels stay visible. Options lead with the option-aware verdict and
+gross expiry probability; the separate technical signal is expandable.
+Technical indicators remain visible as compact value-and-signal cards.
+Charts, price-action confirmation, model inputs, Greeks and detailed explanations
+are collapsed by default on desktop and mobile.
+Indicator snapshot combines all seven indicator values and rule signals,
+with the selected mode's indicators first. Evidence explanations are expandable.
 Rules, freshness and risk notes are expandable inside that same panel; there is
 no separate full-evidence section in the setup decision. Price-relative evidence
 uses the same live quote as the decision while candle values remain snapshots.
@@ -729,10 +825,25 @@ separately. Exit-only CASH/option signals show **EXIT / AVOID**, never a new sho
 entry. A reference plan can remain visible while waiting but is explicitly labeled
 not cleared for entry. This presentation does not change order eligibility or rules.
 
-Timing guides, all rejection reasons, indicator rules/risk notes, historical win rates,
+Timing assumptions, all rejection reasons, indicator rules/risk notes, historical evidence,
 15-30 minute scenarios, AI second opinions and order/calculator tools are
-collapsed by default. Session context remains expandable; the broker portfolio
-is available from the fixed bottom bar.
+collapsed by default. Available 15-minute historical target-success rates remain
+in Decision details, labeled historical frequency, not live win odds.
+Session context remains expandable. Broker holdings sit beside the analysis on
+wide screens and below it on mobile, with their own prioritized verdicts.
+
+Entry/exit plans show prices and **estimated IST timing**. Conditional entry
+assumes the signal remains valid at the next candle open (next regular weekday
+session for daily candles). Exit windows require at least **30 completed
+same-instrument, side, mode and timeframe target hits** from the existing backtest.
+Bounds are historical 25th–75th percentiles of trading durations, including
+intrabar uncertainty, not calibrated forecasts. Stop-outs and timed exits are
+excluded: this is conditional on hitting the target, not a win probability.
+HOLD, blocked entries, stale quotes, invalid/missing history, insufficient samples,
+MIS square-off and expiry produce explicit unavailable timing instead of invented
+times. Holidays and special sessions are not modelled. Stops can exit earlier.
+These estimates never schedule or approve orders. Holdings retain their broker
+average purchase price; purchase time is not supplied by the holdings API.
 Native disclosures preserve mounted content; expanding
 them does not itself call a model or submit an order. Feed/snapshot failures and
 data-quality summaries stay visible. A skip link and keyboard-visible disclosure
@@ -925,7 +1036,8 @@ credentials redacted. It does not expose error metadata or raw HTML responses.
 
 Check the reason shown by Groww, confirm that your
 [Trading API subscription](https://groww.in/user/profile/trading-apis) is active,
-then generate a fresh access token and reconnect. Groww documents that access
+then approve API access and reconnect (or generate a fresh manual access token).
+Groww documents that manually generated access
 tokens expire daily at 6:00 AM. If the subscription and token are valid but the
 request is still denied, contact Groww with the displayed error code and the
 `/v1/live-data/quote` endpoint, never your token. A 403 keeps the account session;
@@ -1527,8 +1639,13 @@ Real orders use Groww's `POST /v1/order/create`, Bearer authentication and API
 version 1.0. Only a single DAY MARKET/LIMIT order is submitted. Targets,
 stop-loss and GTT are **not protective orders**, not linked and not submitted.
 Manage real exits/cancellations and check actual fills in Groww. MARKET prices
-are not guaranteed; they require a quote whose last-trade timestamp is less than
-60 seconds old. Indices and expired/unknown contracts cannot be ordered.
+are not guaranteed; they require a quote whose last-trade timestamp is no more than
+60 seconds old and no more than five seconds in the future. Errors identify a
+missing/future timestamp or the last-trade time and age. Outside regular weekday
+09:15-15:30 IST hours, stale quotes show after-hours guidance, not a promise that
+refreshing or switching to LIMIT will work. Check after-market eligibility in
+Groww; this ticket never automatically changes order type or relaxes freshness.
+Indices and expired/unknown contracts cannot be ordered.
 Quantity must be a positive integer up to 1,000,000 units and respect lot/tick sizes.
 Broker funds, margin, exchange hours, order limits and eligibility still apply.
 
@@ -1672,8 +1789,10 @@ Available Docker scripts:
 | `npm run docker:dev:stop` | Stop the separate development project |
 
 Keep the generated session secret stable across restarts. Add `GOOGLE_API_KEY`
-to this file only if you use the optional Gemini analysis. Paste Groww access
-tokens into the app's Connect Groww dialog; do not bake them into images.
+to this file only if you use the optional Gemini analysis. Set `GROWW_API_KEY`
+and `GROWW_API_SECRET` here for server-generated tokens after daily Groww
+approval, or use the manual-token fallback in the Connect Groww dialog.
+Do not bake credentials or access tokens into images.
 The container sets `GROWW_FEED_PYTHON=/opt/groww-venv/bin/python`, so local
 macOS/Windows executable paths must not be used in the runtime environment.
 
@@ -1711,25 +1830,25 @@ whether the market is trading.
 
 ### Holdings and positions
 
-Use **Holdings & positions** in the fixed bottom bar. Hover to preview the stock
-list, or click/tap to keep it open. Keyboard focus also opens it; Escape, the
-close button, clicking outside or leaving keyboard focus dismisses the preview.
-Moving the pointer into the preview keeps it open so you can scroll, filter and
-refresh. Each holding shows purchase price per share, quantity and ISIN. Position
+Use **Holdings & verdicts** in the workspace. Each holding shows its technical
+verdict, broker purchase price, quantity and conditional entry/exit plan. Advice
+loads for visible cards after exchange/segment resolution and reuses portfolio
+ticks; Refresh verdict reloads its indicator history. Unavailable data stays
+explicitly unavailable. Portfolio totals and positions are expandable. Position
 cards show long/short/closed status, exchange, segment, product, net quantity,
 net average price and realised P&L. Live price, unrealized profit/loss (INR and
 percent), entry value and current market value update for each open holding or
 position. Shorts gain when the live price falls; closed positions retain their
 realised result but do not subscribe to prices. These are broker records, not paper trades.
-The popup summary shows overall, holdings and positions live P&L in INR and percent.
+The expandable summary shows overall, holdings and positions live P&L in INR and percent.
 Overall adds holdings and the currently selected positions segment; percentages use
 the combined absolute entry value rather than averaging stock returns. Realised
 P&L and fees are excluded. Fresh-price coverage is shown, and incomplete totals
 are unavailable rather than displaying a misleading partial profit/loss. Summary
 updates reuse existing streamed prices without additional API requests.
-The preview fits the viewport and scrolls independently; reopening it does not
-refetch snapshots or reset the selected segment. On narrow screens the adjacent
-paper-trading launcher uses a compact **Paper** label to avoid overlap.
+The holdings panel participates in the responsive workspace rather than a hover
+preview. Refresh portfolio updates account snapshots; it does not reset the
+selected segment. On narrow screens the paper launcher uses a compact **Paper** label.
 
 The dashboard uses the encrypted session cookie to call these authenticated,
 read-only routes. The access token stays on the server:
