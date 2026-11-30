@@ -1037,6 +1037,15 @@ change the paper ticket or submit orders. Intrinsic/time value, moneyness, days
 remaining, ITM probability, a model central 68% terminal range and gross expiry
 scenarios provide context; they do not generate BUY/SELL instructions.
 
+The prominent **Expiry profit probability** card shows gross profit probability
+and its complement, **no gross profit** (loss or breakeven, not necessarily total
+premium loss). It states the expiry horizon, hypothetical entry-premium basis
+(current LTP or manual entry), and required underlying expiry breakeven direction.
+Both percentages reuse the existing POP model; they are not bullish/bearish signal
+shares, intraday target-hit probabilities or validated real-world win odds.
+Missing/stale/invalid model inputs show unavailable rather than a zero percentage.
+These estimates never override HOLD or entry-risk safeguards.
+
 Authenticated `GET /api/groww/option-underlying?symbol=<exact-option-symbol>&exchange=NSE`
 verifies the selected current CE/PE against the catalog and requests one matching
 CASH IDX/EQ quote. Stock options use exact underlying symbols; MIDCPNIFTY and
@@ -1231,6 +1240,16 @@ quality and freshness passed, the required bullish/bearish agreement counts and
 each directional check. EMA20/EMA50 is one combined trend check, including their
 ordering; ATR is excluded from directional counts. MIS uses five checks (also
 VWAP); CNC/NRML use four. Counts are not confidence or profit probabilities.
+
+The card also shows a separate **directional bias** and bullish, bearish, neutral
+and unavailable percentages of those required checks. Neutral/missing checks stay
+in the denominator; ATR is excluded and EMA trend is counted once. The larger
+bullish/bearish share determines bias, with ties neutral. Failed data checks leave
+bias unavailable and label percentages as snapshot-only. A bullish bias can
+coexist with HOLD; it does not relax entry confirmation or option-risk checks.
+Price movement is explicitly measured against the previous close, not inferred
+from indicator votes or presented as a short-term forecast. For CE/PE it refers
+to the selected option premium, not the underlying index direction.
 
 Mixed-signal HOLD reports the exact BUY and SELL blockers near the decision,
 instead of the generic “indicator agreement and fresh data are required” message.

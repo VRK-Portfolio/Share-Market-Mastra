@@ -126,6 +126,40 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired }: {
       <span className="text-muted"> · {streamedSpot ? "stream" : "snapshot"} {asOf(spotTime)} IST · Option {money(data?.quote.price)} as of {asOf(data?.quote.lastTradeTime)} IST</span></p>
     {current?.error && <p role="alert" className="mt-2 break-words text-xs text-negative">Underlying snapshot: {current.error}</p>}
     {live.error && <div role="alert" className="mt-2 text-xs text-warning">{live.error} <button type="button" className="underline" onClick={live.reconnect}>Reconnect underlying</button></div>}
+    <section className="mt-3 rounded-xl border border-line p-3" aria-label="Expiry profit probability">
+      <h3 className="text-sm font-semibold">Expiry profit probability · model estimate</h3>
+      {analytics ? <>
+        <dl className="mt-3 grid grid-cols-2 gap-3">
+          <div>
+            <dt className="text-[11px] text-muted">Gross profit at expiry</dt>
+            <dd className="mt-1 font-mono text-2xl font-semibold text-positive">{decimal(analytics.pop * 100)}%</dd>
+          </div>
+          <div>
+            <dt className="text-[11px] text-muted">No gross profit at expiry</dt>
+            <dd className="mt-1 font-mono text-2xl font-semibold text-negative">{decimal((1 - analytics.pop) * 100)}%</dd>
+          </div>
+        </dl>
+        <p className="mt-3 text-xs">
+          Hold the hypothetical long {instrument.instrumentType} until {instrument.expiry} at 15:30 IST ({decimal(analytics.days)} calendar days).
+          {" "}Entry premium / unit: {money(entry.trim() ? numeric(entry) : data?.quote.price)}
+          {" "}· {entry.trim() ? "manual hypothetical entry" : "current LTP entry"}.
+        </p>
+        <p className="mt-2 text-xs">{analytics.breakeven === null
+          ? "No positive underlying expiry price produces gross profit at this entry premium."
+          : `Gross profit requires underlying spot ${instrument.instrumentType === "CE" ? "above" : "below"} ${money(analytics.breakeven)} at expiry.`}</p>
+        <p className="mt-2 text-[11px] text-muted">
+          No gross profit includes loss or breakeven, not necessarily losing the entire premium.
+          These are risk-neutral Black-Scholes-Merton estimates, not validated real-world win odds, bullish/bearish percentages or the chance of hitting an intraday target.
+          {iv.trim() && " Uses your hypothetical IV override."}
+        </p>
+      </> : <p role="status" className="mt-2 text-xs text-warning">
+        Expiry probabilities unavailable: {unavailable ?? "Waiting for verified option and underlying prices."}
+      </p>}
+      <p className="mt-2 text-[11px] text-warning">
+        Before all brokerage, taxes, slippage and settlement costs. Net profit probability is not calculated.
+        A high model probability does not override HOLD or approve an entry.
+      </p>
+    </section>
     {data && verdict && <section className="mt-3 rounded-xl border border-line p-3" aria-label="Option-aware verdict">
       <div className="grid grid-cols-2 gap-3">
         <div><p className="text-[11px] text-muted">Technical only · unchanged</p><p className="mt-1 font-semibold">{verdict.technicalDecision}</p></div>
@@ -170,7 +204,6 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired }: {
       <div className="mt-3 grid grid-cols-2 gap-2">
         {[
           ["Model IV", `${decimal(analytics.ivPercent)}%`, iv.trim() ? "User IV assumption, not broker IV" : "Price-implied BSM estimate; not broker IV"],
-          ["Gross expiry POP", `${decimal(analytics.pop * 100)}%`, "Risk-neutral probability of profit BEFORE all costs"],
           ["Gross expiry breakeven", money(analytics.breakeven), analytics.breakeven === null ? "No positive-spot profitable expiry" : "Entry premium only; excludes all charges"],
           ["Time to expiry", `${decimal(analytics.days)} days`, `${instrument.expiry} at 15:30 IST; calendar ACT/365`],
           ["Intrinsic / time value", `${money(analytics.intrinsic)} / ${money(analytics.extrinsic)}`, `${optionStrikeMoneyness(instrument.instrumentType, instrument.strikePrice!, spot!)} at current spot; per unit`],

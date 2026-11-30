@@ -111,6 +111,62 @@ test("EMA ordering is exposed as a combined blocker even when price is above bot
     .every((item) => item.signal === "BULLISH"));
 });
 
+test("rising option premium can show bullish percentages while entry stays HOLD", () => {
+  for (const type of ["CE", "PE"]) {
+    const data = fno(false, type);
+    data.technical.rsi = 50;
+    const verdict = calculateTechnicalVerdict(data, "MIS", now);
+    hold(verdict);
+    assert.deepEqual(verdict.directionalBalance, {
+      bullishPercent: 80, bearishPercent: 0, neutralPercent: 20, unavailablePercent: 0, bias: "BULLISH",
+    });
+    assert.equal(verdict.priceMovement.direction, "UP");
+    assert.ok(Math.abs(verdict.priceMovement.changePercent - 100 / 99) < 1e-10);
+  }
+});
+
+test("direction percentages retain neutral and missing checks and respect analysis mode", () => {
+  const data = fno();
+  data.technical.macd = { value: -5, signal: -3, histogram: -2 };
+  data.technical.rsi = 50;
+  const verdict = calculateTechnicalVerdict(data, "NRML", now);
+  hold(verdict);
+  assert.deepEqual(verdict.directionalBalance, {
+    bullishPercent: 50, bearishPercent: 25, neutralPercent: 25, unavailablePercent: 0, bias: "BULLISH",
+  });
+  data.technical.vwap = null;
+  const missing = calculateTechnicalVerdict(data, "MIS", now);
+  assert.deepEqual(missing.directionalBalance, {
+    bullishPercent: 40, bearishPercent: 20, neutralPercent: 20, unavailablePercent: 20, bias: "UNAVAILABLE",
+  });
+  assert.equal(missing.dataReady, false);
+});
+
+test("bearish and tied direction, stale evidence and invalid previous close do not fabricate bias", () => {
+  const data = fno(true);
+  data.quote.price = 98;
+  const bearish = calculateTechnicalVerdict(data, "NRML", now);
+  assert.equal(bearish.directionalBalance.bearishPercent, 100);
+  assert.equal(bearish.directionalBalance.bias, "BEARISH");
+  assert.equal(bearish.priceMovement.direction, "DOWN");
+  data.technical.macd = { value: 5, signal: 3, histogram: 2 };
+  data.technical.rsi = 60;
+  const tied = calculateTechnicalVerdict(data, "NRML", now);
+  hold(tied);
+  assert.equal(tied.directionalBalance.bias, "NEUTRAL");
+  assert.equal(tied.directionalBalance.bullishPercent, 50);
+  assert.equal(tied.directionalBalance.bearishPercent, 50);
+  const stale = calculateTechnicalVerdict(analysis(), "MIS", now + 60_001);
+  assert.equal(stale.directionalBalance.bullishPercent, 100);
+  assert.equal(stale.directionalBalance.bias, "UNAVAILABLE");
+  for (const previousClose of [0, NaN, Infinity]) {
+    data.quote.previousClose = previousClose;
+    assert.equal(calculateTechnicalVerdict(data, "NRML", now).priceMovement, null);
+  }
+  data.quote.previousClose = data.quote.price;
+  assert.deepEqual(calculateTechnicalVerdict(data, "NRML", now).priceMovement, { direction: "FLAT", changePercent: 0 });
+});
+
 test("directional diagnostics respect mode requirements without overriding missing or stale data", () => {
   const data = analysis();
   data.technical.vwap = null;
