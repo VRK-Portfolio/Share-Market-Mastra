@@ -9,6 +9,7 @@ import { livePriceKey, portfolioLiveMark, portfolioLiveTotals } from "../../lib/
 import { usePortfolioPrices } from "./use-portfolio-prices";
 import { money } from "./format";
 import { Icon } from "./icons";
+import { InstrumentVerdict } from "./paper-verdict";
 
 type ResourceState<T> =
   | { status: "loading" }
@@ -80,8 +81,30 @@ function LiveValuation({ selection, quantity, entryPrice, pricing, now }: {
   </div>;
 }
 
-function Holdings({ state, pricing, now }: {
-  state: ResourceState<Infer<typeof holdingsResponseSchema>>; pricing: PortfolioPricing; now: number;
+function HoldingAdvice({ selection, entryPrice, pricing, onSessionExpired }: {
+  selection: PortfolioInstrumentSelection; entryPrice: number; pricing: PortfolioPricing; onSessionExpired: () => void;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) { setVisible(true); observer.disconnect(); }
+    }, { rootMargin: "100px" });
+    if (host.current) observer.observe(host.current);
+    return () => observer.disconnect();
+  }, []);
+  const key = portfolioInstrumentKey(selection);
+  const instrument = pricing.instruments[key];
+  return <div ref={host} className="mt-3 min-h-16">
+    {visible && instrument ? <InstrumentVerdict selection={instrument} mode="CNC" enabled
+      tick={pricing.prices[livePriceKey(instrument)]} holdingEntryPrice={entryPrice} onSessionExpired={onSessionExpired} />
+      : <p role={pricing.errors[key] ? "alert" : "status"} className="text-xs text-warning">
+        {pricing.errors[key] || pricing.error || "Resolving holding verdict..."}</p>}
+  </div>;
+}
+
+function Holdings({ state, pricing, now, onSessionExpired }: {
+  state: ResourceState<Infer<typeof holdingsResponseSchema>>; pricing: PortfolioPricing; now: number; onSessionExpired: () => void;
 }) {
   return (
     <section aria-labelledby="holdings-title" className="min-w-0">
@@ -90,14 +113,12 @@ function Holdings({ state, pricing, now }: {
       {state.status === "error" && <p role="alert" className="rounded-lg border border-negative/25 bg-negative/5 p-4 text-sm text-negative">{state.message}</p>}
       {state.status === "success" && (state.data.payload.holdings.length === 0
         ? <p className="rounded-lg bg-inset p-5 text-sm text-muted">No stocks in your Groww holdings.</p>
-        : <ul className="grid gap-3 sm:grid-cols-2" aria-label="Groww holdings">
+        : <ul className="grid gap-3" aria-label="Groww holdings">
           {state.data.payload.holdings.map((holding) => <li key={`${holding.isin}:${holding.trading_symbol}`} className="min-w-0 rounded-xl border border-line p-3">
             <h4 className="break-words text-sm font-semibold">{holding.trading_symbol}</h4>
-            <dl className="mt-3 grid grid-cols-2 gap-3 text-xs">
-              <div className="min-w-0"><dt className="text-muted">Purchase price / share</dt><dd className="mt-1 break-words font-mono font-medium">{money(holding.average_price)}</dd></div>
-              <div className="min-w-0"><dt className="text-muted">Quantity</dt><dd className="mt-1 break-words font-mono font-medium">{holding.quantity.toLocaleString("en-IN")}</dd></div>
-            </dl>
-            <p className="mt-3 break-all text-[10px] text-muted">ISIN: {holding.isin}</p>
+            <p className="mt-1 text-xs text-muted">{holding.quantity.toLocaleString("en-IN")} shares</p>
+            <HoldingAdvice selection={{ symbol: holding.trading_symbol, isin: holding.isin }} entryPrice={holding.average_price}
+              pricing={pricing} onSessionExpired={onSessionExpired} />
             <LiveValuation selection={{ symbol: holding.trading_symbol, isin: holding.isin }} quantity={holding.quantity}
               entryPrice={holding.average_price} pricing={pricing} now={now} />
           </li>)}
@@ -195,14 +216,17 @@ function PortfolioResources({ segment, onSessionExpired }: { segment: string; on
     return () => clearInterval(timer);
   }, []);
   return <div className="space-y-5">
-    <PortfolioSummary holdings={holdings} positions={positions} segment={segment} pricing={pricing} now={now} />
-    <div className="rounded-lg bg-inset p-3 text-[11px] text-muted">
-      <p>Prices stream separately from account snapshots. P&amp;L compares live price with your saved average; shorts gain when price falls. Fees are excluded. Holdings use NSE when available, otherwise BSE.</p>
+    <div className="text-[11px] text-muted">
       {pricing.error && <p role="alert" className="mt-2 break-words text-negative">{pricing.error}</p>}
       <button type="button" className="mt-2 text-accent underline underline-offset-2" onClick={pricing.reconnect}>Reconnect portfolio prices</button>
     </div>
-    <Holdings state={holdings} pricing={pricing} now={now} />
-    <Positions segment={segment} state={positions} pricing={pricing} now={now} />
+    <Holdings state={holdings} pricing={pricing} now={now} onSessionExpired={onSessionExpired} />
+    <details className="workspace-details"><summary>Portfolio totals &amp; positions</summary>
+      <div className="mt-3 space-y-4">
+        <PortfolioSummary holdings={holdings} positions={positions} segment={segment} pricing={pricing} now={now} />
+        <Positions segment={segment} state={positions} pricing={pricing} now={now} />
+      </div>
+    </details>
   </div>;
 }
 
@@ -212,71 +236,11 @@ export function GrowwPortfolio({ connected, onSessionExpired }: {
 }) {
   const [segment, setSegment] = useState("");
   const [revision, setRevision] = useState(0);
-  const [open, setOpen] = useState(false);
-  const [pinned, setPinned] = useState(false);
-  const previewId = useId();
-  const dock = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const dismiss = () => { setOpen(false); setPinned(false); };
-    const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !dock.current?.contains(event.target)) {
-        dismiss();
-      }
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      event.preventDefault();
-      const restoreFocus = dock.current?.contains(document.activeElement);
-      dismiss();
-      if (restoreFocus) trigger.current?.focus();
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    window.addEventListener("blur", dismiss);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", escape);
-      window.removeEventListener("blur", dismiss);
-    };
-  }, [open]);
+  const titleId = useId();
 
   return (
-    <aside className="portfolio-bottom-bar" aria-label="Account quick access">
-      <div ref={dock} className="portfolio-dock"
-        onPointerEnter={(event) => { if (event.pointerType === "mouse") setOpen(true); }}
-        onPointerLeave={(event) => {
-          if (event.pointerType === "mouse" && !pinned && !event.currentTarget.contains(document.activeElement)) setOpen(false);
-        }}
-        onFocusCapture={(event) => {
-          if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setOpen(true);
-        }}
-        onBlurCapture={(event) => {
-          if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) {
-            setOpen(false); setPinned(false);
-          }
-        }}>
-      <button ref={trigger} type="button" className="portfolio-trigger" aria-label="Holdings and positions"
-        aria-expanded={open} aria-controls={previewId}
-        title={pinned ? "Click to close your portfolio" : "Hover to preview; click to keep open"}
-        onClick={() => { setOpen(!pinned); setPinned(!pinned); }}>
-        <Icon name="chart" className="hidden size-4 shrink-0 text-accent sm:block" />
-        <span className="min-w-0 text-left"><span className="block text-xs font-semibold">Holdings &amp; positions</span><span className="mt-0.5 block text-[10px] text-muted">{connected ? "Groww account snapshots" : "Connect Groww to view"}</span></span>
-      </button>
-      <div id={previewId} hidden={!open} className="portfolio-preview" role="region" aria-label="Holdings and positions preview">
-      <section aria-labelledby="portfolio-title" className="portfolio-preview-content">
-      <div className="mb-4 flex items-start justify-between gap-3">
-        <div>
-          <p className="eyebrow mb-2 text-accent">YOUR GROWW ACCOUNT</p>
-          <h2 id="portfolio-title" className="text-lg font-semibold">Holdings &amp; positions</h2>
-          <p className="mt-1 text-xs text-muted">{connected ? "Broker holdings with live price P&L, separate from paper trades. Refresh to update quantities and entry prices." : "Connect Groww in the header to view your account."}</p>
-        </div>
-        <button type="button" className="icon-button shrink-0" aria-label="Close portfolio preview" onClick={() => {
-          setOpen(false); setPinned(false); trigger.current?.focus();
-        }}><Icon name="close" className="size-4" /></button>
-      </div>
+    <aside className="panel min-w-0 p-4" aria-labelledby={titleId}>
+      <h2 id={titleId} className="mb-3 text-base font-semibold">Holdings &amp; verdicts</h2>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
         {connected && <div className="flex flex-wrap items-end gap-3">
           <div>
@@ -294,11 +258,7 @@ export function GrowwPortfolio({ connected, onSessionExpired }: {
       </div>
       {connected
         ? <PortfolioResources key={revision} segment={segment} onSessionExpired={onSessionExpired} />
-        : <p className="rounded-lg border border-dashed border-line bg-inset p-5 text-sm text-muted">Your holdings and positions will appear here after connecting. No sample account data is shown.</p>}
-    </section>
-      </div>
-      </div>
-      <p className="ml-4 hidden text-[11px] text-muted lg:block">Read-only Groww portfolio · Hover to preview, click to keep open</p>
+        : <p className="text-sm text-muted">Connect Groww to view holdings.</p>}
     </aside>
   );
 }

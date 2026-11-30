@@ -22,7 +22,7 @@ export class GrowwHttpError extends Error {
   }
 }
 
-function extractFailureDetails(body: unknown, token: string) {
+export function growwFailureDetailsFromBody(body: unknown, token: string) {
   if (!body || typeof body !== "object" || !("error" in body)) return {};
   const error = body.error;
   const rawMessage = typeof error === "string" ? error
@@ -40,7 +40,7 @@ function extractFailureDetails(body: unknown, token: string) {
 export async function growwFailureDetails(response: Response, token: string): Promise<{ code?: string; message?: string }> {
   if (!response.headers.get("content-type")?.toLowerCase().includes("json")) return {};
   try {
-    return extractFailureDetails(await response.json(), token);
+    return growwFailureDetailsFromBody(await response.json(), token);
   } catch {
     return { message: "Groww's error details could not be read." };
   }
@@ -101,7 +101,7 @@ export async function growwJson(url: URL, token: string, resource: string, signa
     });
   }
   if (body && typeof body === "object" && "status" in body && body.status === "FAILURE") {
-    const details = extractFailureDetails(body, token);
+    const details = growwFailureDetailsFromBody(body, token);
     const reason = [details.code, details.message].filter(Boolean).join(": ");
     throw new GrowwHttpError(502, `Groww returned a failed ${resource} response${reason ? `: ${reason}` : "."}`, {
       ...details, resource, type: "upstream-failure",

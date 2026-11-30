@@ -20,6 +20,7 @@ export interface BacktestTrade {
   exitPrice: number;
   reason: "STOP" | "TARGET" | "TIME";
   netReturnPercent: number;
+  holdingMinutes: [number, number];
 }
 
 export function summarizeBacktestTrades(trades: BacktestTrade[]) {
@@ -125,10 +126,17 @@ export function backtestTechnicalRules(analysis: MarketAnalysis, mode: AnalysisM
       if (exitPrice === null) continue;
       const grossProfit = (exitPrice - levels.entryPrice) * (long ? 1 : -1);
       const costs = (levels.entryPrice + exitPrice) * roundTripCostPercent / 200;
+      const minutesIn = (item: Candle) => (candleEnd(item, analysis.interval) -
+        Math.max(item.time * 1000, sessionStart(item) + 555 * 60_000)) / 60_000;
+      const elapsed = candles.slice(index + 1, exitIndex).reduce((sum, item) => sum + minutesIn(item), 0);
+      const atOpen = long ? bar.open <= levels.stopLoss || bar.open >= levels.targetPrices[0]
+        : bar.open >= levels.stopLoss || bar.open <= levels.targetPrices[0];
+      const through = elapsed + (atOpen ? 0 : minutesIn(bar));
       trades.push({
         side: verdict.decision, entryIndex: index + 1, exitIndex, entryPrice: levels.entryPrice,
         stopLoss: levels.stopLoss, targetPrice: levels.targetPrices[0], exitPrice, reason,
         netReturnPercent: (grossProfit - costs) / levels.entryPrice * 100,
+        holdingMinutes: [reason === "TIME" ? through : elapsed, through],
       });
       index = exitIndex - 1;
       closed = true;

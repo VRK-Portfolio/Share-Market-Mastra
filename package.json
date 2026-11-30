@@ -31,6 +31,7 @@
     "@mastra/observability": "^1.23.1",
     "ai": "^7.0.169",
     "axios": "^1.21.1",
+    "bcryptjs": "^3.0.3",
     "csv-parse": "^7.0.3",
     "mastra": "^1.38.0",
     "mongodb": "^7.9.0",

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, scryptSync } from "node:crypto";
 import { afterEach, beforeEach, test } from "node:test";
-import { Collection, MongoClient, MongoServerError } from "mongodb";
+import { BSON, Collection, MongoClient, MongoServerError, ObjectId } from "mongodb";
 import { NextRequest } from "next/server.js";
 import { POST as login } from "../src/app/api/auth/login/route.ts";
 import { POST as logout } from "../src/app/api/auth/logout/route.ts";
@@ -11,11 +11,14 @@ import { terminalAuthStore, terminalCookieName, terminalSession } from "../src/l
 import { closePaperDatabase } from "../src/lib/paper/database.ts";
 import { proxy } from "../src/proxy.ts";
 import { isSameOrigin } from "../src/lib/groww/session.ts";
+import { terminalUsers } from "../src/lib/auth/users.ts";
 
 const names = ["TERMINAL_ADMIN_USERNAME", "TERMINAL_ADMIN_PASSWORD_HASH", "TERMINAL_SESSION_SECRET", "MONGODB_URI", "MONGODB_DB", "NODE_ENV"];
 const original = Object.fromEntries(names.map((name) => [name, process.env[name]]));
-const username = "private-test-admin";
+const email = "private-test-admin@example.com";
+const userId = new ObjectId();
 const password = "strong-test-password";
+const clone = (record) => BSON.deserialize(BSON.serialize(record));
 let records;
 let now;
 beforeEach(async (t) => {
@@ -23,8 +26,9 @@ beforeEach(async (t) => {
   now = Date.parse("2026-11-17T12:00:00+05:30");
   t.mock.method(Date, "now", () => now);
   t.mock.method(console, "error", () => {});
-  process.env.TERMINAL_ADMIN_USERNAME = username;
-  process.env.TERMINAL_ADMIN_PASSWORD_HASH = await hashTerminalPassword(password);
+  delete process.env.TERMINAL_ADMIN_USERNAME;
+  delete process.env.TERMINAL_ADMIN_PASSWORD_HASH;
+  records.set(`users:${userId}`, { _id: userId, email, name: "Test trader", passwordHash: await hashTerminalPassword(password) });
   process.env.TERMINAL_SESSION_SECRET = randomBytes(48).toString("hex");
   process.env.MONGODB_URI = "mongodb://127.0.0.1:27017";
   process.env.MONGODB_DB = "terminal_auth_tests";
@@ -34,6 +38,11 @@ beforeEach(async (t) => {
   t.mock.method(Collection.prototype, "updateOne", async function (filter, update, options = {}) {
     const key = `${this.collectionName}:${filter._id}`;
     const current = records.get(key);
+    if (this.collectionName === "users") {
+      if (!current || current.passwordHash !== filter.passwordHash) return { matchedCount: 0 };
+      Object.assign(current, update.$set);
+      return { matchedCount: 1 };
+    }
     if (current && current.attempts < filter.attempts.$lt) {
       current.attempts += update.$inc.attempts;
       return { matchedCount: 1 };
@@ -44,12 +53,14 @@ beforeEach(async (t) => {
     return { matchedCount: 0, upsertedCount: 1 };
   });
   t.mock.method(Collection.prototype, "insertOne", async function (record) {
-    records.set(`${this.collectionName}:${record._id}`, structuredClone(record));
+    records.set(`${this.collectionName}:${record._id}`, clone(record));
     return { acknowledged: true };
   });
   t.mock.method(Collection.prototype, "findOne", async function (filter) {
-    const record = records.get(`${this.collectionName}:${filter._id}`);
-    return record && record.version === filter.version && record.expiresAt > filter.expiresAt.$gt ? structuredClone(record) : null;
+    const record = this.collectionName === "users" && filter.email
+      ? [...records.values()].find((record) => record.email === filter.email)
+      : records.get(`${this.collectionName}:${filter._id}`);
+    return record && (!filter.expiresAt || record.expiresAt > filter.expiresAt.$gt) ? clone(record) : null;
   });
   t.mock.method(Collection.prototype, "deleteOne", async function (filter) {
     return { deletedCount: Number(records.delete(`${this.collectionName}:${filter._id}`)) };
@@ -69,13 +80,13 @@ function request(path, body, cookie, headers = {}) {
   });
 }
 async function signIn() {
-  const response = await login(request("/api/auth/login", { username, password }));
+  const response = await login(request("/api/auth/login", { email, password }));
   assert.equal(response.status, 200);
   return response.headers.getSetCookie().find((cookie) => cookie.startsWith(`${terminalCookieName}=`)).split(";")[0];
 }
 
-test("login verifies salted scrypt credentials, issues a secure opaque cookie and stores only a session-token hash", async () => {
-  const response = await login(request("/api/auth/login", { username, password }));
+test("login verifies MongoDB bcrypt credentials without environment administrator settings and stores only a session-token hash", async () => {
+  const response = await login(request("/api/auth/login", { email: ` ${email.toUpperCase()} `, password }));
   assert.equal(response.status, 200);
   assert.match(response.headers.get("cache-control"), /no-store/);
   const cookies = response.headers.getSetCookie();
@@ -91,23 +102,23 @@ test("login verifies salted scrypt credentials, issues a secure opaque cookie an
 
 test("generic failures do not reveal username validity and five attempts per window are enforced before password work", async () => {
   for (const credentials of [
-    { username, password: "wrong" }, { username: "not-an-admin", password },
-    { username, password: "wrong" }, { username, password: "wrong" }, { username, password: "wrong" },
+    { email, password: "wrong" }, { email: "not-an-admin@example.com", password },
+    { email, password: "wrong" }, { email, password: "wrong" }, { email, password: "wrong" },
   ]) {
     const response = await login(request("/api/auth/login", credentials));
     assert.equal(response.status, 401);
-    assert.equal((await response.json()).error, "Invalid username or password.");
+    assert.equal((await response.json()).error, "Invalid email or password.");
     assert.equal(response.headers.get("set-cookie"), null);
   }
-  const blocked = await login(request("/api/auth/login", { username, password }));
+  const blocked = await login(request("/api/auth/login", { email, password }));
   assert.equal(blocked.status, 429);
   assert.ok(Number(blocked.headers.get("retry-after")) > 0);
   now += 900_000;
-  assert.equal((await login(request("/api/auth/login", { username, password }))).status, 200);
+  assert.equal((await login(request("/api/auth/login", { email, password }))).status, 200);
 });
 
 test("concurrent login attempts cannot bypass the persistent global limit", async () => {
-  const responses = await Promise.all(Array.from({ length: 10 }, () => login(request("/api/auth/login", { username, password: "incorrect" }))));
+  const responses = await Promise.all(Array.from({ length: 10 }, () => login(request("/api/auth/login", { email, password: "incorrect" }))));
   assert.equal(responses.filter((response) => response.status === 401).length, 5);
   assert.equal(responses.filter((response) => response.status === 429).length, 5);
 });
@@ -124,20 +135,25 @@ test("missing, tampered, expired and revoked sessions fail closed independently 
   assert.equal(await terminalSession(request("/", undefined, cookie)), null);
 });
 
-test("rotating password hash or terminal secret invalidates prior sessions", async () => {
+test("changing MongoDB credentials, deleting a user or rotating the terminal secret invalidates prior sessions", async () => {
   const cookie = await signIn();
-  process.env.TERMINAL_ADMIN_PASSWORD_HASH = await hashTerminalPassword("replacement-password");
+  records.get(`users:${userId}`).passwordHash = await hashTerminalPassword("replacement-password");
   assert.equal(await terminalSession(request("/", undefined, cookie)), null);
-  process.env.TERMINAL_ADMIN_PASSWORD_HASH = await hashTerminalPassword(password);
+  records.get(`users:${userId}`).passwordHash = await hashTerminalPassword(password);
   const next = await signIn();
   process.env.TERMINAL_SESSION_SECRET = randomBytes(48).toString("hex");
   assert.equal(await terminalSession(request("/", undefined, next)), null);
+  const latest = await signIn();
+  records.delete(`users:${userId}`);
+  assert.equal(await terminalSession(request("/", undefined, latest)), null);
 });
 
 test("cross-origin and malformed login/logout requests do not create or revoke sessions", async () => {
-  const blocked = await login(request("/api/auth/login", { username, password }, undefined, { origin: "https://other.example" }));
+  const blocked = await login(request("/api/auth/login", { email, password }, undefined, { origin: "https://other.example" }));
   assert.equal(blocked.status, 403);
-  assert.equal((await login(request("/api/auth/login", { username, password, role: "admin" }))).status, 400);
+  assert.equal((await login(request("/api/auth/login", { email, password, role: "admin" }))).status, 400);
+  assert.equal((await login(request("/api/auth/login", { email: "invalid", password }))).status, 400);
+  assert.equal((await login(request("/api/auth/login", { username: email, password }))).status, 400);
   assert.equal((await login(new Request("https://terminal.example/api/auth/login", { method: "POST", body: "bad json" }))).status, 400);
   const cookie = await signIn();
   assert.equal((await logout(request("/api/auth/logout", {}, cookie, { origin: "https://other.example" }))).status, 403);
@@ -179,11 +195,11 @@ test("proxy redirects page requests and denies all data APIs until administrator
 
 test("MongoDB/configuration failures never bypass authentication or leak credentials", async (t) => {
   t.mock.method(terminalAuthStore, "reserveAttempt", async () => { throw new Error("private-db-password"); });
-  const response = await login(request("/api/auth/login", { username, password }));
+  const response = await login(request("/api/auth/login", { email, password }));
   assert.equal(response.status, 503);
   assert.ok(!(await response.text()).includes("private-db-password"));
   delete process.env.TERMINAL_SESSION_SECRET;
-  assert.equal((await login(request("/api/auth/login", { username, password }))).status, 503);
+  assert.equal((await login(request("/api/auth/login", { email, password }))).status, 503);
   const cookie = `terminal-session=${"a".repeat(64)}`;
   assert.equal((await proxy(new NextRequest("https://terminal.example/", { headers: { cookie } }))).status, 503);
 });
@@ -196,4 +212,30 @@ test("password hashes are salted, malformed hashes are rejected, and plaintext i
   assert.equal(await verifyTerminalPassword(password, a), true);
   assert.equal(await verifyTerminalPassword("incorrect", a), false);
   await assert.rejects(() => verifyTerminalPassword(password, "broken"));
+  const long = "a".repeat(72);
+  const longHash = await hashTerminalPassword(long);
+  assert.equal(await verifyTerminalPassword(`${long}b`, longHash), false);
+  await assert.rejects(() => hashTerminalPassword("é".repeat(37)));
+});
+
+test("legacy administrator hashes migrate to bcrypt only after verifying the password", async () => {
+  const salt = randomBytes(16).toString("hex");
+  const legacy = `scrypt:${salt}:${scryptSync(password, salt, 64, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }).toString("hex")}`;
+  records.get(`users:${userId}`).passwordHash = legacy;
+  assert.equal(await terminalUsers.authenticate(email, "wrong"), null);
+  assert.equal(records.get(`users:${userId}`).passwordHash, legacy);
+  const cookie = await signIn();
+  assert.match(records.get(`users:${userId}`).passwordHash, /^\$2b\$12\$/);
+  assert.ok(await terminalSession(request("/", undefined, cookie)));
+});
+
+test("database user lookup failures and malformed stored hashes fail closed without leaking records", async (t) => {
+  records.get(`users:${userId}`).passwordHash = "plaintext-is-not-supported";
+  const malformed = await login(request("/api/auth/login", { email, password }));
+  assert.equal(malformed.status, 503);
+  assert.ok(!(await malformed.text()).includes("plaintext-is-not-supported"));
+  t.mock.method(terminalUsers, "authenticate", async () => { throw new Error("private-db-detail"); });
+  const unavailable = await login(request("/api/auth/login", { email, password }));
+  assert.equal(unavailable.status, 503);
+  assert.ok(!(await unavailable.text()).includes("private-db-detail"));
 });

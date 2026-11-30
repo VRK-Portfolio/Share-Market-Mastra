@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { backtestTechnicalRules, summarizeBacktestTrades } from "../src/lib/market/backtest.ts";
 import { calculateIndicators } from "../src/lib/market/indicators.ts";
 import { calculateTechnicalVerdict } from "../src/lib/market/technical-verdict.ts";
+import { calculateTradeTiming } from "../src/lib/market/trade-timing.ts";
 import { buildFifteenMinuteHistory, calculateFifteenMinuteOutlook, rsiCloseReferences } from "../src/lib/market/fifteen-minute-outlook.ts";
 
 function fixture({ bearish = false, price = 100 } = {}) {
@@ -418,4 +419,84 @@ test("win rates include closed losses and report uncertainty even for all wins o
   assert.equal(summarizeBacktestTrades([]).winRate, null);
   assert.ok(summarizeBacktestTrades([{ ...base, netReturnPercent: 1 }]).confidenceInterval[0] < 100);
   assert.ok(summarizeBacktestTrades([{ ...base, netReturnPercent: -1 }]).confidenceInterval[1] > 0);
+});
+
+test("target timing uses completed trade touch bounds rather than claiming an exact intrabar exit time", () => {
+  const data = fixture();
+  const firstTarget = frozenAfterEntry(data, "MIS");
+  data.candles[firstTarget.entryIndex].high = firstTarget.targetPrice + 0.1;
+  const result = run(data);
+  const target = result.trades.find(trade => trade.reason === "TARGET");
+  assert.ok(target);
+  assert.ok(target.holdingMinutes[0] >= 0);
+  assert.equal(target.holdingMinutes[1] - target.holdingMinutes[0], 15);
+  const gapData = fixture();
+  const first = frozenAfterEntry(gapData, "MIS");
+  for (let index = first.entryIndex + 1; index < gapData.candles.length; index++) {
+    Object.assign(gapData.candles[index], { open: first.targetPrice + 1, close: first.targetPrice + 1,
+      high: first.targetPrice + 2, low: first.targetPrice + 0.5 });
+  }
+  const gap = run(gapData).trades.find(trade => trade.reason === "TARGET");
+  assert.ok(gap);
+  assert.equal(gap.holdingMinutes[0], gap.holdingMinutes[1]);
+});
+
+test("historical exit windows require 30 matching target hits and exclude other sides and stop-outs", () => {
+  const data = studyData();
+  const now = Date.parse(data.fetchedAt);
+  const plan = calculateTechnicalVerdict(data, "MIS", now);
+  const trade = { ...run(data).trades[0], side: "BUY", reason: "TARGET", holdingMinutes: [15, 30] };
+  const history = { error: null, trades: Array.from({ length: 29 }, () => trade) };
+  history.trades.push({ ...trade, side: "SELL" }, { ...trade, reason: "STOP" });
+  const thin = calculateTradeTiming(data, plan, history, true, now);
+  assert.equal(thin.samples, 29);
+  assert.equal(thin.exitFromAt, null);
+  assert.match(thin.reason, /30 required/);
+  history.trades.push(trade);
+  const prediction = calculateTradeTiming(data, plan, history, true, now);
+  assert.equal(prediction.reason, null);
+  assert.equal(prediction.samples, 30);
+  assert.equal(prediction.entryAt, now + 900_000);
+  assert.equal(prediction.exitFromAt, prediction.entryAt + 900_000);
+  assert.equal(prediction.exitThroughAt, prediction.entryAt + 1_800_000);
+});
+
+test("timing cannot invent entries from HOLD, stale quotes, a blocked entry, failed history or the MIS cutoff", () => {
+  const data = studyData();
+  const now = Date.parse(data.fetchedAt);
+  const plan = calculateTechnicalVerdict(data, "MIS", now);
+  const baseline = run(data).trades[0];
+  const history = { error: null, trades: Array.from({ length: 30 }, () => ({
+    ...baseline, side: "BUY", reason: "TARGET", holdingMinutes: [15, 30],
+  })) };
+  assert.equal(calculateTradeTiming(data, { ...plan, decision: "HOLD" }, history, true, now).entryAt, null);
+  assert.equal(calculateTradeTiming(data, plan, history, false, now).entryAt, null);
+  assert.equal(calculateTradeTiming({ ...data, quote: { ...data.quote, lastTradeTime: now - 60_001 } }, plan, history, true, now).entryAt, null);
+  assert.equal(calculateTradeTiming(data, plan, { error: "Missing history bars.", trades: [] }, true, now).exitFromAt, null);
+  const late = Date.parse(`${istDate(data.candles.at(-1))}T15:15:00+05:30`);
+  const lateData = { ...data, quote: { ...data.quote, lastTradeTime: late } };
+  assert.equal(calculateTradeTiming(lateData, plan, history, true, late).entryAt, null);
+  const invalid = { error: null, trades: history.trades.map(trade => ({ ...trade, holdingMinutes: [NaN, 30] })) };
+  assert.match(calculateTradeTiming(data, plan, invalid, true, now).reason, /invalid durations/);
+});
+
+test("carry-forward windows advance across regular trading sessions and cannot predict beyond contract expiry", () => {
+  const data = studyData();
+  const now = Date.parse("2026-11-27T12:00:00+05:30");
+  const plan = { ...calculateTechnicalVerdict(data, "MIS", Date.parse(data.fetchedAt)), mode: "CNC" };
+  const daily = { ...data, interval: "1day", quote: { ...data.quote, lastTradeTime: now } };
+  const baseline = run(data).trades[0];
+  const history = { error: null, trades: Array.from({ length: 30 }, () => ({
+    ...baseline, side: "BUY", reason: "TARGET", holdingMinutes: [420, 480],
+  })) };
+  const prediction = calculateTradeTiming(daily, plan, history, true, now);
+  assert.equal(prediction.entryAt, Date.parse("2026-11-30T09:15:00+05:30"));
+  assert.equal(prediction.exitFromAt, Date.parse("2026-12-01T10:00:00+05:30"));
+  assert.equal(prediction.exitThroughAt, Date.parse("2026-12-01T11:00:00+05:30"));
+  const derivative = contract(data, "FUT", "2026-11-27");
+  derivative.quote.lastTradeTime = now;
+  const derivativePlan = { ...plan, mode: "NRML", segment: "FNO", instrument: derivative.instrument };
+  const beyondExpiry = calculateTradeTiming(derivative, derivativePlan, history, true, now);
+  assert.equal(beyondExpiry.exitFromAt, null);
+  assert.match(beyondExpiry.reason, /expiry/);
 });

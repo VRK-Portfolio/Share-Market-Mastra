@@ -1,13 +1,13 @@
 import { z } from "zod";
 import { isSameOrigin, clearSessionCookie } from "../../../../lib/groww/session.ts";
-import { verifyTerminalPassword } from "../../../../lib/auth/password.ts";
+import { terminalEmailSchema, terminalUsers } from "../../../../lib/auth/users.ts";
 import {
-  authFailure, authResponseHeaders, sameUsername, terminalAuthStore, terminalConfiguration, terminalCookie,
+  authFailure, authResponseHeaders, terminalAuthStore, terminalConfiguration, terminalCookie,
 } from "../../../../lib/auth/session.ts";
 
 export const maxDuration = 30;
 const credentialsSchema = z.object({
-  username: z.string().trim().min(1).max(100), password: z.string().min(1).max(256),
+  email: terminalEmailSchema, password: z.string().min(1).max(256),
 }).strict();
 export async function POST(request: Request) {
   if (!isSameOrigin(request)) return Response.json({ error: "Cross-origin login is not allowed." }, { status: 403, headers: authResponseHeaders });
@@ -16,7 +16,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "Send valid login details." }, { status: 400, headers: authResponseHeaders });
   }
   const parsed = credentialsSchema.safeParse(body);
-  if (!parsed.success) return Response.json({ error: "Enter a username and password." }, { status: 400, headers: authResponseHeaders });
+  if (!parsed.success) return Response.json({ error: "Enter a valid email and password." }, { status: 400, headers: authResponseHeaders });
   try {
     const configuration = terminalConfiguration();
     const now = Date.now();
@@ -26,11 +26,11 @@ export async function POST(request: Request) {
         status: 429, headers: { ...authResponseHeaders, "Retry-After": String(retryAfter) },
       });
     }
-    const passwordMatches = await verifyTerminalPassword(parsed.data.password, configuration.passwordHash);
-    if (!sameUsername(parsed.data.username, configuration.username) || !passwordMatches) {
-      return Response.json({ error: "Invalid username or password." }, { status: 401, headers: authResponseHeaders });
+    const user = await terminalUsers.authenticate(parsed.data.email, parsed.data.password);
+    if (!user) {
+      return Response.json({ error: "Invalid email or password." }, { status: 401, headers: authResponseHeaders });
     }
-    const session = await terminalAuthStore.create(configuration.version, Date.now());
+    const session = await terminalAuthStore.create(user, Date.now());
     const headers = new Headers(authResponseHeaders);
     headers.append("Set-Cookie", terminalCookie(session.token));
     headers.append("Set-Cookie", clearSessionCookie());

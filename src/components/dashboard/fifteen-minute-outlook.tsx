@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { calculateFifteenMinuteOutlook } from "../../lib/market/fifteen-minute-outlook";
 import type { FifteenMinuteHistory } from "../../lib/market/fifteen-minute-outlook";
 import type { summarizeBinaryOutcomes } from "../../lib/market/backtest";
@@ -16,13 +17,15 @@ function OutcomeRate({ sample }: { sample: ReturnType<typeof summarizeBinaryOutc
   </>;
 }
 
-export function FifteenMinuteOutlook({ analysis, history, plan, now, loading, error }: {
+export function FifteenMinuteOutlook({ analysis, history, plan, now, loading, error, compact = false }: {
   analysis: MarketAnalysis | null; history: FifteenMinuteHistory | null;
   plan: TechnicalVerdict | null; now: number; loading: boolean; error?: string;
+  compact?: boolean;
 }) {
+  const titleId = useId();
   const outlook = calculateFifteenMinuteOutlook(analysis, history, plan, now);
-  return <section className="my-4 border-y border-line py-3" aria-labelledby="fifteen-minute-outlook-title">
-    <h3 id="fifteen-minute-outlook-title" className="text-xs font-semibold">Next 15 minutes · historical evidence</h3>
+  const evidence = <section className="my-4 border-y border-line py-3" aria-labelledby={titleId}>
+    <h3 id={titleId} className="text-xs font-semibold">Next 15 minutes · historical evidence</h3>
     {loading ? <p role="status" className="mt-2 text-xs text-muted">Loading 15-minute outcome history...</p>
       : error ? <p role="alert" className="mt-2 text-xs text-negative">Outlook unavailable: {error}</p>
         : !outlook.available ? <p role="status" className="mt-2 text-xs text-warning">{outlook.reason}</p>
@@ -62,5 +65,19 @@ export function FifteenMinuteOutlook({ analysis, history, plan, now, loading, er
               <p className="mt-2">Historical trials start at candle closes, not arbitrary intrabar timestamps. Applying their returns to the live quote is an analogue estimate, not a validated rolling-15-minute probability. Serially correlated samples can make Wilson intervals optimistic; there is no out-of-sample calibration. Overbought can stay overbought. No full-market history, news or fundamentals are included. Weekday session schedule only; holidays and special sessions are not verified. These studies never change order eligibility or place orders.</p>
             </details>
           </>}
+  </section>;
+  if (!compact) return evidence;
+  return <section className="mt-3 rounded-xl border border-line p-3" aria-label="Historical target success">
+    <h3 className="text-xs font-semibold">Historical 15m target success</h3>
+    {loading ? <p role="status" className="mt-2 text-xs text-muted">Loading history...</p>
+      : error ? <p role="alert" className="mt-2 text-xs text-negative">{error}</p>
+        : outlook.available && outlook.trade?.winRate != null ? <>
+          <p className="mt-2 font-mono text-xl font-semibold">{decimal(outlook.trade.winRate)}%
+            <span className="ml-2 text-[11px] font-normal text-muted">{outlook.trade.wins}/{outlook.trade.total} observed</span>
+          </p>
+          {outlook.trade.total < 30 && <p className="mt-1 text-[11px] text-warning">Low sample; unreliable for prediction.</p>}
+        </> : <p className="mt-2 text-xs text-muted">Unavailable for the current entry plan.</p>}
+    <p className="mt-1 text-[10px] text-muted">Historical frequency, not live win odds or net profit probability.</p>
+    <details className="mt-3 text-xs"><summary className="cursor-pointer text-muted">Outcome evidence &amp; price estimates</summary>{evidence}</details>
   </section>;
 }

@@ -1,15 +1,17 @@
-import type { AnalysisMode, MarketAnalysis, MarketSegment } from "../../lib/market/types";
+import type { AnalysisMode, Interval, MarketAnalysis, MarketSegment } from "../../lib/market/types";
 import { decimal, money } from "./format";
 import { Icon } from "./icons";
 import { CashStockPicker } from "./cash-stock-picker";
 import { FnoContractPicker } from "./fno-contract-picker";
 import type { FnoInstrument } from "../../lib/groww/instrument-schemas";
 
-export function StockOverview({ data, symbol, exchange, mode, segment, contract, loading, onSymbolChange, onContractChange, onExchangeChange, onModeChange, onRefresh, onSessionExpired }: {
+export function StockOverview({ data, symbol, exchange, mode, interval, onIntervalChange, segment, contract, loading, onSymbolChange, onContractChange, onExchangeChange, onModeChange, onRefresh, onSessionExpired }: {
   data: MarketAnalysis | null;
   symbol: string;
   exchange: "NSE" | "BSE";
   mode: AnalysisMode;
+  interval: Interval;
+  onIntervalChange: (interval: Interval) => void;
   segment: MarketSegment;
   contract: FnoInstrument | null;
   onContractChange: (contract: FnoInstrument | null) => void;
@@ -29,9 +31,15 @@ export function StockOverview({ data, symbol, exchange, mode, segment, contract,
             : <FnoContractPicker key={exchange} exchange={exchange} selected={contract} onSelect={onContractChange} onSessionExpired={onSessionExpired} />}
           <label className="field-label w-24">Exchange<select aria-label="Exchange" className="field mt-2 block w-full" value={exchange} onChange={(event) => { if (event.target.value === "NSE" || event.target.value === "BSE") onExchangeChange(event.target.value); }}><option value="NSE">NSE</option><option value="BSE">BSE</option></select></label>
           <label className="field-label flex-1 sm:max-w-56">Analysis mode<select aria-label="Analysis mode" className="field mt-2 block w-full min-w-44" value={mode} onChange={(event) => { if (event.target.value === "MIS" || (segment === "CASH" && event.target.value === "CNC") || (segment === "FNO" && event.target.value === "NRML")) onModeChange(event.target.value); }}><option value="MIS">Intraday (MIS)</option>{segment === "CASH" ? <option value="CNC">Delivery (CNC)</option> : <option value="NRML">Overnight (NRML)</option>}</select></label>
-          <button type="button" className="secondary-button text-xs" onClick={onRefresh} disabled={loading || !symbol.trim()}><Icon name="refresh" className="size-4" />Refresh market data</button>
+          <label className="field-label w-24">Timeframe<select aria-label="Timeframe" className="field mt-2 block w-full" value={interval}
+            onChange={event => { if (event.target.value === "15minute" || event.target.value === "1hour" || event.target.value === "1day") onIntervalChange(event.target.value); }}>
+            <option value="15minute">15m</option><option value="1hour">1h</option><option value="1day">1D</option>
+          </select></label>
+          <button type="button" className="secondary-button text-xs" onClick={onRefresh} disabled={loading || !symbol.trim()}><Icon name="refresh" className="size-4" />Refresh</button>
         </div>
-        {data?.instrument && <p className="mt-2 text-xs text-muted">{data.instrument.underlying} · {data.instrument.instrumentType} · Expiry {data.instrument.expiry} · Strike {money(data.instrument.strikePrice)} · Lot size {data.instrument.lotSize} · Tick {money(data.instrument.tickSize)} · Prices are {data.instrument.instrumentType === "FUT" ? "futures prices" : "option premiums"} per unit, not underlying prices.</p>}
+        {data?.instrument && <details className="mt-2 text-xs text-muted"><summary className="cursor-pointer">Contract specifications</summary>
+          <p className="mt-2">{data.instrument.underlying} · {data.instrument.instrumentType} · Expiry {data.instrument.expiry} · Strike {money(data.instrument.strikePrice)} · Lot size {data.instrument.lotSize} · Tick {money(data.instrument.tickSize)} · Prices are {data.instrument.instrumentType === "FUT" ? "futures prices" : "option premiums"} per unit, not underlying prices.</p>
+        </details>}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-3">
         <div className="min-w-0">

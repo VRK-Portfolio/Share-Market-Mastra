@@ -52,6 +52,7 @@ export const brokerOrderSchema = z.object({
   groww_order_id: orderResultSchema.shape.brokerOrderId.unwrap(),
   order_status: orderResultSchema.shape.brokerStatus.unwrap(),
   order_reference_id: orderPreviewSchema.shape.reference.optional(),
+  remark: z.string().optional(),
 });
 export function parseBrokerOrder(body: unknown) {
   const envelope = z.object({ status: z.literal("SUCCESS"), payload: brokerOrderSchema.optional() }).passthrough().parse(body);

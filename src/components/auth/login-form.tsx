@@ -20,7 +20,7 @@ export function LoginForm() {
         try {
           const response = await fetch("/api/auth/login", {
             method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ username: fields.get("username"), password: fields.get("password") }),
+            body: JSON.stringify({ email: fields.get("email"), password: fields.get("password") }),
             signal: AbortSignal.timeout(30_000),
           });
           const body: unknown = await response.json();
@@ -33,8 +33,8 @@ export function LoginForm() {
           setError(error instanceof Error ? error.message : "Unable to sign in. Retry when the server is available.");
         } finally { pending.current = false; setBusy(false); }
       }}>
-        <label className="field-label block">Username
-          <input name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={100} className="field mt-2 w-full" disabled={busy} />
+        <label className="field-label block">Email
+          <input name="email" type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={254} className="field mt-2 w-full" disabled={busy} />
         </label>
         <label className="field-label block">Password
           <input name="password" type="password" autoComplete="current-password" required maxLength={256} className="field mt-2 w-full" disabled={busy} />

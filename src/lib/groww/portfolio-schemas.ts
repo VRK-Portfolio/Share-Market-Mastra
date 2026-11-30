@@ -26,3 +26,8 @@ export const positionsResponseSchema = z.object({
   status: z.literal("SUCCESS"),
   payload: z.object({ positions: z.array(positionSchema) }),
 });
+
+export const fundsResponseSchema = z.object({
+  status: z.literal("SUCCESS"),
+  payload: z.object({ clear_cash: z.number().finite() }),
+});

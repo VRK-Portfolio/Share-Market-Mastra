@@ -54,7 +54,7 @@ function market(t, overrides = {}) {
     if (url.hostname === "growwapi-assets.groww.in") return new Response(csv);
     if (url.pathname === "/v1/live-data/quote") return Response.json({ status: "SUCCESS", payload: {
       last_price: 100, day_change: 0, day_change_perc: 0, ohlc: { open: 100, high: 110, low: 90, close: 100 },
-      last_trade_time: overrides.stale ? now - 120_000 : now, volume: 1000,
+      last_trade_time: "tradeTime" in overrides ? overrides.tradeTime : overrides.stale ? now - 120_000 : now, volume: 1000,
     } });
     if (url.pathname === "/v1/user/detail") {
       if (overrides.account) return overrides.account();
@@ -197,6 +197,56 @@ test("expired review, stale MARKET quotes and previously claimed intents do not 
   assert.equal(creates(upstream).length + creates(stale).length, 0);
 });
 
+test("after-close stale MARKET quotes explain regular hours and last-trade age without promising a LIMIT workaround", async t => {
+  now = Date.parse("2026-11-30T15:42:48+05:30");
+  const upstream = market(t, { tradeTime: Date.parse("2026-11-30T15:29:00+05:30") });
+  for (const order of [selection, { ...selection, symbol: "NIFTY99NOV25000CE", segment: "FNO", product: "NRML", quantity: 65 }]) {
+    const response = await POST(request({ ...order, orderType: "MARKET", limitPrice: null }));
+    assert.equal(response.status, 400);
+    const body = await response.json();
+    assert.match(body.error, /Outside regular equity\/F&O hours/);
+    assert.match(body.error, /09:15-15:30 IST/);
+    assert.match(body.error, /Last trade:.*828 seconds old/);
+    assert.match(body.error, /after-market order eligibility directly in Groww/);
+    assert.doesNotMatch(body.error, /review a LIMIT/);
+  }
+  assert.equal(creates(upstream).length, 0);
+});
+
+test("MARKET quote boundaries stay enforced and missing/future timestamps are explained explicitly", async t => {
+  now = Date.parse("2026-11-30T10:00:00+05:30");
+  for (const [tradeTime, statusCode, reason] of [
+    [now - 60_000, 200, null],
+    [now - 60_001, 400, /61 seconds old/],
+    [null, 400, /did not provide a last-trade timestamp/],
+    [now + 5001, 400, /timestamp is in the future/],
+  ]) {
+    const upstream = market(t, { tradeTime });
+    const response = await POST(request({ ...selection, orderType: "MARKET", limitPrice: null }));
+    assert.equal(response.status, statusCode);
+    if (reason) {
+      const { error } = await response.json();
+      assert.match(error, reason);
+      assert.match(error, /No order was submitted/);
+    }
+    assert.equal(creates(upstream).length, 0);
+  }
+});
+
+test("a MARKET quote that becomes stale after review still blocks confirmation before broker submission", async t => {
+  now = Date.parse("2026-11-30T10:00:00+05:30");
+  const upstream = market(t, { tradeTime: now });
+  const review = await preview({ ...selection, orderType: "MARKET", limitPrice: null });
+  now += 60_001;
+  const response = await POST(request({ reference: review.reference, confirmed: true }));
+  assert.equal(response.status, 400);
+  const result = await response.json();
+  assert.equal(result.state, "NOT_SUBMITTED");
+  assert.match(result.message, /61 seconds old/);
+  assert.match(result.message, /illiquid contract or delayed feed/);
+  assert.equal(creates(upstream).length, 0);
+});
+
 test("malformed/semantic failures, wrong references and unsafe broker IDs remain unknown, with no retries or secret exposure", async (t) => {
   for (const body of [
     { status: "FAILURE", error: { message: token } },
@@ -225,6 +275,44 @@ test("Groww auth errors never expose credentials; only 401 clears the cookie", a
     assert.equal(response.headers.has("set-cookie"), statusCode === 401);
     assert.ok(!(await response.text()).includes(token));
   }
+});
+
+test("live failures retain actionable broker diagnostics without exposing tokens or retrying", async (t) => {
+  for (const [statusCode, body, state, hint] of [
+    [403, { status: "FAILURE", error: { code: "IP_DENIED", message: `Static IP not whitelisted for ${token}` } }, "NOT_SUBMITTED", /whitelisted static public IP/],
+    [422, { status: "FAILURE", error: { code: "MARGIN", message: `Insufficient broker margin for Bearer ${token}` } }, "UNKNOWN", /Insufficient broker margin/],
+    [200, { status: "FAILURE", error: { code: "SEGMENT", message: `FNO segment inactive for ${token}` } }, "UNKNOWN", /FNO segment inactive/],
+  ]) {
+    const upstream = market(t, { create: () => Response.json(body, { status: statusCode }) });
+    const review = await preview();
+    const response = await POST(request({ reference: review.reference, confirmed: true }));
+    const result = orderResultSchema.parse(await response.json());
+    assert.equal(result.state, state);
+    assert.match(result.message, hint);
+    assert.ok(!JSON.stringify(result).includes(token));
+    assert.match(result.message, /retry|resubmit|another order/i);
+    await POST(request({ reference: review.reference, confirmed: true }));
+    assert.equal(creates(upstream).length, 1);
+  }
+});
+
+test("rejected broker orders show the sanitized rejection remark and setup guidance", async (t) => {
+  const upstream = market(t, { create: options => {
+    const order = JSON.parse(options.body);
+    return Response.json({ status: "SUCCESS", payload: {
+      groww_order_id: "FAKEREJECTED", order_status: "REJECTED", order_reference_id: order.order_reference_id,
+      remark: `Insufficient funds for ${token}. Bearer another-private-value`,
+    } });
+  } });
+  const review = await preview();
+  const result = orderResultSchema.parse(await (await POST(request({ reference: review.reference, confirmed: true }))).json());
+  assert.equal(result.brokerStatus, "REJECTED");
+  assert.match(result.message, /Insufficient funds/);
+  assert.match(result.message, /funds\/margin/);
+  assert.ok(!result.message.includes(token));
+  assert.ok(!result.message.includes("another-private-value"));
+  await POST(request({ reference: review.reference, confirmed: true }));
+  assert.equal(creates(upstream).length, 1);
 });
 
 test("order-endpoint 401 retains a token that still authenticates with Groww and surfaces safe order diagnostics without retrying", async (t) => {
