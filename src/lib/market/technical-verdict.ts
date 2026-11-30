@@ -73,6 +73,11 @@ export interface TechnicalVerdict {
   indicatorAssessments: IndicatorAssessment[];
   indicatorSnapshot: z.infer<typeof indicatorSnapshotSchema>;
   directionalSignals: { indicator: "EMA20/EMA50" | IndicatorName; signal: IndicatorAssessment["signal"] }[];
+  directionalBalance: {
+    bullishPercent: number; bearishPercent: number; neutralPercent: number; unavailablePercent: number;
+    bias: "BULLISH" | "BEARISH" | "NEUTRAL" | "UNAVAILABLE";
+  };
+  priceMovement: { direction: "UP" | "DOWN" | "FLAT"; changePercent: number } | null;
   summary: string;
   reasons: string[];
   exitOnly: boolean;
@@ -121,6 +126,13 @@ export function calculateTechnicalVerdict(analysis: MarketAnalysis, mode: Analys
       .map(({ indicator, signal }) => ({ indicator, signal })),
   ];
   const candles = analysis.candles.slice(-20);
+  const signalPercent = (signal: IndicatorAssessment["signal"]) =>
+    directionalSignals.filter((item) => item.signal === signal).length / directionalSignals.length * 100;
+  const bullishPercent = signalPercent("BULLISH");
+  const bearishPercent = signalPercent("BEARISH");
+  const previousClose = analysis.quote.previousClose;
+  const dayChangePercent = Number.isFinite(price) && price > 0 && Number.isFinite(previousClose) && previousClose > 0
+    ? (price / previousClose - 1) * 100 : null;
   const recentLow = candles.length ? Math.min(...candles.map((candle) => candle.low)) : null;
   const recentHigh = candles.length ? Math.max(...candles.map((candle) => candle.high)) : null;
   const result: TechnicalVerdict = {
@@ -131,6 +143,10 @@ export function calculateTechnicalVerdict(analysis: MarketAnalysis, mode: Analys
     supportLevels: recentLow !== null && recentLow > 0 ? [recentLow] : [],
     resistanceLevels: recentHigh !== null && recentHigh > 0 ? [recentHigh] : [],
     indicatorAssessments: assessments, indicatorSnapshot: values, directionalSignals,
+    directionalBalance: { bullishPercent, bearishPercent, neutralPercent: signalPercent("NEUTRAL"),
+      unavailablePercent: signalPercent("UNAVAILABLE"), bias: "UNAVAILABLE" },
+    priceMovement: dayChangePercent !== null && Number.isFinite(dayChangePercent)
+      ? { direction: price > previousClose ? "UP" : price < previousClose ? "DOWN" : "FLAT", changePercent: dayChangePercent } : null,
     summary: "HOLD: indicator agreement and fresh data are required.", reasons: [], exitOnly: false,
   };
   const { lastTradeTime } = analysis.quote;
@@ -166,6 +182,8 @@ export function calculateTechnicalVerdict(analysis: MarketAnalysis, mode: Analys
     return result;
   }
   result.dataReady = true;
+  result.directionalBalance.bias = bullishPercent > bearishPercent ? "BULLISH"
+    : bearishPercent > bullishPercent ? "BEARISH" : "NEUTRAL";
   const directions = directionalSignals.map((item) => item.signal);
   if (!directions.every((signal) => signal === "BULLISH") && !directions.every((signal) => signal === "BEARISH")) {
     const bullish = directions.filter((signal) => signal === "BULLISH").length;

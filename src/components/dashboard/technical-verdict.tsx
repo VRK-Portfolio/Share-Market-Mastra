@@ -28,6 +28,10 @@ export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, fo
   const scenarios = calculateShortTermScenarios(forecastData, now);
   const bullish = verdict.directionalSignals.filter((item) => item.signal === "BULLISH").length;
   const bearish = verdict.directionalSignals.filter((item) => item.signal === "BEARISH").length;
+  const balance = verdict.directionalBalance;
+  const movement = verdict.priceMovement;
+  const priceSubject = data.instrument?.instrumentType === "CE" || data.instrument?.instrumentType === "PE"
+    ? "Option premium" : "Price";
   const timing = (data.segment ?? "CASH") === "CASH" ? calculateEntryTiming(data, verdict, now) : null;
   const action = verdict.exitOnly ? "EXIT / AVOID" : verdict.decision === "HOLD" || timing?.status === "WAIT" ? "WAIT" : verdict.decision;
   const tone = action === "BUY" ? "text-positive" : action === "SELL" ? "text-negative" : "text-warning";
@@ -50,6 +54,29 @@ export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, fo
         ? "The rule signal has a reference plan, but entry timing is not cleared."
         : verdict.summary}</p>
     <div className="mt-4">
+      <div className="mb-3 rounded-xl border border-line p-3" aria-label="Directional bias and signal percentages">
+        <p className="text-[11px] text-muted">Directional bias · separate from entry approval</p>
+        <p className={`mt-1 text-lg font-semibold ${balance.bias === "BULLISH" ? "text-positive" : balance.bias === "BEARISH" ? "text-negative" : "text-warning"}`}>
+          {balance.bias}
+        </p>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold">
+          <span className="text-positive">Bullish {decimal(balance.bullishPercent)}%</span>
+          <span className="text-negative">Bearish {decimal(balance.bearishPercent)}%</span>
+          <span className="text-muted">Neutral {decimal(balance.neutralPercent)}%</span>
+          {balance.unavailablePercent > 0 && <span className="text-warning">Unavailable {decimal(balance.unavailablePercent)}%</span>}
+        </div>
+        <p className="mt-2 text-xs">
+          {priceSubject} movement vs previous close: {movement
+            ? `${movement.direction} (${movement.changePercent > 0 ? "+" : ""}${decimal(movement.changePercent)}%)`
+            : "UNAVAILABLE"}
+        </p>
+        <p className={`mt-2 text-[11px] ${verdict.dataReady ? "text-muted" : "text-warning"}`}>
+          {verdict.dataReady
+            ? "Percentages are shares of required indicator checks, not win probabilities. A directional bias or rising price can still have a HOLD entry decision."
+            : "Snapshot percentages and price movement only; data checks failed, so no current directional bias is confirmed."}
+          {priceSubject === "Option premium" && " Direction refers to this contract's premium, not the underlying index."}
+        </p>
+      </div>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-semibold">Signal agreement</h3>
         <p className="text-[10px] text-muted">Bullish {bullish}/{verdict.directionalSignals.length} · Bearish {bearish}/{verdict.directionalSignals.length}</p>
