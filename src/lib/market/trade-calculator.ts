@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { fnoInstrumentSchema } from "../groww/instrument-schemas.ts";
-import { onTickSize } from "../groww/order-schemas.ts";
-import type { FnoInstrument } from "../groww/instrument-schemas.ts";
+import { fnoInstrumentSchema } from "../broker/instrument-schemas.ts";
+import { onTickSize } from "../broker/order-schemas.ts";
+import type { FnoInstrument } from "../broker/instrument-schemas.ts";
 import type { AnalysisMode } from "./types.ts";
 
 export interface CalculatorPlan {
@@ -18,9 +18,6 @@ export interface CalculatorPlan {
   instrument?: FnoInstrument;
 }
 export const feeSources = [
-  { label: "Groww brokerage", url: "https://groww.in/help/stocks,-f&o,-ipo-&-mtf/searchable/how-much-is-the-brokerage" },
-  { label: "Groww equity / DP / GST", url: "https://groww.in/pricing" },
-  { label: "Groww derivative charges (some rates outdated)", url: "https://915.groww.in/pricing" },
   { label: "NSE transaction/IPFT rates, March 2026", url: "https://nsearchives.nseindia.com/content/circulars/FA73061.pdf" },
   { label: "NSE STT rates, April 2026", url: "https://nsearchives.nseindia.com/content/circulars/FATAX73524.pdf" },
 ];
@@ -195,12 +192,12 @@ export function calculateTradeCosts(plan: CalculatorPlan, rawInput: unknown, raw
   }
   const warnings = [
     "Estimates assume one full executed order per leg; STT rounds to whole rupees per leg and other charges to paise. Actual client-day aggregation/contract-note rounding can differ.",
-    "Standard resident Groww brokerage: equity lower of Rs20 or 0.1%, with minimum lower of Rs5 or 2.5% of value; F&O Rs20. NRI, UPI-mandate and MTF plans are not modeled.",
+    "Legacy simulation brokerage, not Zerodha's tariff: equity lower of Rs20 or 0.1%, with minimum lower of Rs5 or 2.5% of value; F&O Rs20. Verify current broker charges before actual trading. NRI, UPI-mandate and MTF plans are not modeled.",
     "DP defaults are before GST; confirm normal/small-debit charges for your account. CASH assumes single-share units; actual tradable lot/tick sizes must be verified in order review.",
     "Personal income/capital-gains tax, slippage, spreads, market impact, recurring API fees, interest, penalties, auto square-off, option exercise and physical settlement are excluded.",
     "Approximate break-even holds exit charges at the entry price; it is not an exact contract-note threshold.",
   ];
-  if (plan.segment === "FNO" || plan.mode === "MIS") warnings.push("Budget uses full notional/premium plus entry charges, NOT available leverage or SPAN/exposure margin. Verify blocked funds/margin with Groww.");
+  if (plan.segment === "FNO" || plan.mode === "MIS") warnings.push("Budget uses full notional/premium plus entry charges, NOT available leverage or SPAN/exposure margin. Verify blocked funds/margin with your broker.");
   if (plan.exchange === "BSE") warnings.push("BSE transaction rates vary by security group/contract; verify the default rate and your manually confirmed IPFT rate.");
   if (plan.decision === "HOLD") warnings.push("HOLD has no actionable trade plan. BUY-side costs and any manually entered levels are illustrations, not a new BUY recommendation.");
   if (exitOnly) warnings.push("SELL is exit-only: enter verified owned units. Without your acquisition cost no profit, loss or new short plan is calculated.");

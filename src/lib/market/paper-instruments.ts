@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { fnoInstrumentSchema, stockSymbolSchema } from "../groww/instrument-schemas.ts";
-import type { FnoInstrument } from "../groww/instrument-schemas.ts";
+import { fnoInstrumentSchema, stockSymbolSchema } from "../broker/instrument-schemas.ts";
+import type { FnoInstrument } from "../broker/instrument-schemas.ts";
 import { intradayEntryCutoff, regularMarketSession } from "./market-session.ts";
 
 export const paperIdentityFields = {

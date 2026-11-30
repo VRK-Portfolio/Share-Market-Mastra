@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { cashInstrumentSearchResponseSchema } from "../../lib/groww/instrument-schemas";
+import { cashInstrumentSearchResponseSchema } from "../../lib/broker/instrument-schemas";
 
 type SearchResponse = ReturnType<typeof cashInstrumentSearchResponseSchema.parse>;
 
@@ -31,13 +31,13 @@ export function CashStockPicker({ symbol, exchange, onSelect, onSessionExpired }
     const controller = new AbortController();
     const timeout = setTimeout(async () => {
       try {
-        const response = await fetch(`/api/groww/instruments?${new URLSearchParams({ q, exchange, segment: "CASH" })}`,
+        const response = await fetch(`/api/kite/instruments?${new URLSearchParams({ q, exchange, segment: "CASH" })}`,
           { cache: "no-store", signal: controller.signal });
         if (controller.signal.aborted) return;
         if (response.status === 401) { onSessionExpired(); return; }
         const body: unknown = await response.json();
         if (!response.ok) throw new Error(body && typeof body === "object" && "error" in body && typeof body.error === "string"
-          ? body.error : "Unable to search Groww stocks.");
+          ? body.error : "Unable to search Kite stocks.");
         const data = cashInstrumentSearchResponseSchema.parse(body);
         if (data.q !== q || data.exchange !== exchange || data.page !== 1 ||
           data.instruments.some((instrument) => instrument.exchange !== exchange)) {
@@ -45,7 +45,7 @@ export function CashStockPicker({ symbol, exchange, onSelect, onSessionExpired }
         }
         if (!controller.signal.aborted) setResult({ key, data });
       } catch (error) {
-        if (!controller.signal.aborted) setResult({ key, error: error instanceof Error ? error.message : "Unable to search Groww stocks." });
+        if (!controller.signal.aborted) setResult({ key, error: error instanceof Error ? error.message : "Unable to search Kite stocks." });
       }
     }, 400);
     return () => { clearTimeout(timeout); controller.abort(); };
@@ -87,14 +87,14 @@ export function CashStockPicker({ symbol, exchange, onSelect, onSessionExpired }
         }} />
       <span className="pointer-events-none absolute right-3 top-3 rounded bg-panel px-2 py-0.5 text-[10px] text-muted">CASH</span>
       {expanded && <div className="absolute left-0 right-0 top-full z-40 mt-1 rounded-xl border border-line bg-panel p-2 text-foreground shadow-xl">
-        {!current && <p role="status" className="p-2 text-xs text-muted">Searching Groww stocks...</p>}
+        {!current && <p role="status" className="p-2 text-xs text-muted">Searching Kite stocks...</p>}
         {current?.error && <div className="p-2">
           <p role="alert" className="text-xs text-negative">{current.error}</p>
           <button type="button" className="secondary-button mt-2 text-xs" onPointerDown={(event) => event.preventDefault()}
             onClick={() => setRevision((value) => value + 1)}>Retry stock search</button>
         </div>}
         <ul id={`${id}-list`} ref={list} role="listbox" aria-label="Matching stocks" className="max-h-64 overflow-y-auto">
-          {matches?.map((instrument, index) => <li key={instrument.growwSymbol} id={`${id}-option-${index}`}
+          {matches?.map((instrument, index) => <li key={instrument.brokerSymbol} id={`${id}-option-${index}`}
             role="option" aria-selected={activeIndex === index}
             className={`cursor-pointer rounded-lg p-3 text-xs ${activeIndex === index ? "bg-accent/10" : "hover:bg-inset"}`}
             onPointerDown={(event) => event.preventDefault()} onPointerMove={() => setActive(index)} onClick={() => select(index)}>

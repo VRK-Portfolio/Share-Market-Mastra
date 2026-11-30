@@ -4,7 +4,8 @@ import { authFailure, authResponseHeaders, terminalSession } from "./lib/auth/se
 
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
-  if (path === "/login" || path === "/api/auth/login" || path === "/api/auth/logout") return NextResponse.next();
+  if (path === "/login" || path === "/api/auth/login" || path === "/api/auth/logout" ||
+    path === "/api/kite/session/callback") return NextResponse.next();
   try {
     if (await terminalSession(request)) {
       const response = NextResponse.next();

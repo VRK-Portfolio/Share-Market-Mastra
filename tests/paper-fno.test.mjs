@@ -8,13 +8,38 @@ import { assertPaperEntryRisk, paperExitSuggestion, paperRiskReport } from "../s
 import { paperPriceKey } from "../src/lib/market/paper-instruments.ts";
 
 const now = Date.parse("2026-11-17T11:30:00+05:30");
-const instrument = { exchange: "NSE", tradingSymbol: "TEST99NOVFUT", growwSymbol: "NSE-TEST-23Nov99-FUT",
+const instrument = { exchange: "NSE", tradingSymbol: "TEST99NOVFUT", brokerSymbol: "NSE-TEST-23Nov99-FUT",
   underlying: "TEST", instrumentType: "FUT", expiry: "2099-11-23", strikePrice: null, lotSize: 10, tickSize: 0.05 };
 const quote = (changes = {}) => ({ symbol: instrument.tradingSymbol, exchange: "NSE", product: "MIS", segment: "FNO",
   instrument, price: 100, tradeTime: now, ...changes });
-const tick = q => ({ ...q, receivedAt: new Date(now).toISOString(), observedAt: now, paperQuoteProof: "synthetic-proof" });
+const tick = q => ({ ...q, receivedAt: new Date(now).toISOString(), observedAt: now, paperQuoteProof: "kite:verify-rest" });
 const fill = (account, side = "BUY", quantity = 10, changes = {}, protection = { targetPrice: 110, stopPrice: 99 }) =>
   fillPaperOrder(account, quote(changes), side, quantity, now, randomUUID(), "MARKET", { costAware: true, protection });
+
+test("saved legacy F&O identities load without changing financial history or subsequent fills", () => {
+  const account = fill(newPaperAccount());
+  const legacy = JSON.parse(JSON.stringify(account).replaceAll('"brokerSymbol":', '"growwSymbol":'));
+  const restored = paperAccountSchema.parse(legacy);
+  assert.deepEqual(restored, account);
+  assert.ok(!JSON.stringify(restored).includes('"growwSymbol":'));
+  const command = randomUUID();
+  assert.deepEqual(
+    fillPaperOrder(restored, quote({ price: 105 }), "SELL", 10, now, command, "MARKET", { costAware: true }),
+    fillPaperOrder(account, quote({ price: 105 }), "SELL", 10, now, command, "MARKET", { costAware: true }),
+  );
+});
+
+test("conflicting persisted contract identities fail closed in positions, orders and fills", () => {
+  const account = fill(newPaperAccount());
+  for (const collection of ["positions", "orders", "fills"]) {
+    const saved = structuredClone(account);
+    const contract = saved[collection][0].instrument;
+    contract.growwSymbol = contract.brokerSymbol;
+    assert.deepEqual(paperAccountSchema.parse(saved), account);
+    contract.growwSymbol = "OTHER-CONTRACT";
+    assert.equal(paperAccountSchema.safeParse(saved).success, false);
+  }
+});
 
 test("futures longs and shorts fund full notional in MIS/NRML and P&L multiplies contract units only once", () => {
   for (const product of ["MIS", "NRML"]) for (const side of ["BUY", "SELL"]) {

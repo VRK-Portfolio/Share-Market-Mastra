@@ -62,14 +62,14 @@ test("paused observations and throttled clocks exclude gaps, including the exact
 });
 
 test("different instruments, exchanges, segments, products and intervals never share an elapsed timer", () => {
-  const data = { symbol: "NIFTYCE", exchange: "NSE", segment: "FNO", interval: "15minute", instrument: { growwSymbol: "NSE-NIFTY-CE" } };
+  const data = { symbol: "NIFTYCE", exchange: "NSE", segment: "FNO", interval: "15minute", instrument: { brokerSymbol: "NSE-NIFTY-CE" } };
   const key = verdictTimingContext(data, "MIS");
   const previous = observeVerdict(null, key, "HOLD", now, false);
   const contexts = [
     verdictTimingContext({ ...data, symbol: "NIFTYPE" }, "MIS"),
     verdictTimingContext({ ...data, exchange: "BSE" }, "MIS"),
     verdictTimingContext({ ...data, segment: "CASH" }, "MIS"),
-    verdictTimingContext({ ...data, instrument: { growwSymbol: "NSE-OTHER-CE" } }, "MIS"),
+    verdictTimingContext({ ...data, instrument: { brokerSymbol: "NSE-OTHER-CE" } }, "MIS"),
     verdictTimingContext(data, "NRML"),
     verdictTimingContext({ ...data, interval: "1hour" }, "MIS"),
   ];

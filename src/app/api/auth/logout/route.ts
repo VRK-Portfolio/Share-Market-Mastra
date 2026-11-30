@@ -1,4 +1,4 @@
-import { clearSessionCookie, isSameOrigin } from "../../../../lib/groww/session.ts";
+import { clearSessionCookie, isSameOrigin } from "../../../../lib/broker/session.ts";
 import { authFailure, authResponseHeaders, revokeTerminalSession, terminalCookie } from "../../../../lib/auth/session.ts";
 
 export async function POST(request: Request) {

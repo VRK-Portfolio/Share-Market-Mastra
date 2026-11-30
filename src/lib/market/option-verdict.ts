@@ -1,4 +1,4 @@
-import { fnoInstrumentSchema } from "../groww/instrument-schemas.ts";
+import { fnoInstrumentSchema } from "../broker/instrument-schemas.ts";
 import { blackScholes, calculateOptionAnalytics, freshOptionTimestamp } from "./option-analytics.ts";
 import type { OptionAnalyticsInput } from "./option-analytics.ts";
 import { calculateTechnicalVerdict } from "./technical-verdict.ts";

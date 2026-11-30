@@ -42,7 +42,7 @@ export function PaperTrading({ connected, onSessionExpired, segment = "CASH", wo
   const [selection, setSelection] = useState<PaperSelection>(workspaceSelection ?? { symbol: "", exchange: "NSE", product: "MIS",
     ...(segment === "FNO" ? { segment: "FNO" } : {}) });
   const [workspaceSource, setWorkspaceSource] = useState(workspaceSelection);
-  const referenceKey = JSON.stringify([selection.symbol, selection.exchange, selection.product, segment, selection.instrument?.growwSymbol]);
+  const referenceKey = JSON.stringify([selection.symbol, selection.exchange, selection.product, segment, selection.instrument?.brokerSymbol]);
   const [reference, setReference] = useState<{ key: string; plan: PaperReferencePlan } | null>(null);
   const onReferencePlanChange = useCallback((plan: PaperReferencePlan) => {
     setReference(previous => previous?.key === referenceKey && previous.plan.entryPrice === plan.entryPrice &&
@@ -247,7 +247,7 @@ export function PaperTrading({ connected, onSessionExpired, segment = "CASH", wo
       referencePlan={view === "trade" ? referencePlan : null}
       account={account} prices={live.prices} now={now}
       busy={paper.busy} submitError={paper.error} submitMessage={paper.message}
-      disabledReason={!connected ? "Connect Groww before placing a paper order." : paper.busy ? "A paper account update is in progress."
+      disabledReason={!connected ? "Connect Kite before placing a paper order." : paper.busy ? "A paper account update is in progress."
         : !paper.canTrade || !account ? paper.error || "Waiting for the MongoDB paper account to synchronize. Check Account if this continues." : null}
       disabled={!connected || paper.busy || !paper.canTrade || !account} submit={submit} onSessionExpired={onSessionExpired} />
     </div>
@@ -272,7 +272,7 @@ export function PaperTrading({ connected, onSessionExpired, segment = "CASH", wo
     </div>
     <div className="rounded-xl bg-inset p-3 text-xs">
     <h4 className="font-medium">Account connection</h4>
-    <p className="mt-2 text-xs text-muted">{!connected ? "Connect Groww to access your private MongoDB paper account."
+    <p className="mt-2 text-xs text-muted">{!connected ? "Connect Kite to access your private MongoDB paper account."
       : paper.syncedAt ? `Last saved account sync: ${new Date(paper.syncedAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })} IST. Trades and history are saved in MongoDB. Live prices stream separately; there is no account polling.`
         : "Loading your MongoDB paper account..."}</p>
     <div className="mt-3 flex flex-wrap gap-2">
@@ -354,7 +354,7 @@ export function PaperTrading({ connected, onSessionExpired, segment = "CASH", wo
         </article>;
       })}
     </div>
-    {!account ? <p className="paper-empty-state text-xs text-muted">{connected ? "Your positions will appear when the account loads." : "Connect Groww to see your paper positions."}</p>
+    {!account ? <p className="paper-empty-state text-xs text-muted">{connected ? "Your positions will appear when the account loads." : "Connect Kite to see your paper positions."}</p>
       : !positions.length && <div className="paper-empty-state"><Icon name="chart" className="mx-auto size-7 text-accent" /><h4>No open positions</h4><p>Your {segment === "FNO" ? "contracts" : "stocks"} and live profit or loss will appear here after an order fills.</p><button type="button" className="secondary-button mt-4 text-xs" onClick={() => showView("trade")}>Place your first paper order</button></div>}
     <p className="mt-4 text-[11px] leading-relaxed text-muted">Exit suggestions follow your saved plan and session rules, not a market forecast or a new automatic order. Open P&amp;L is before fees; final exits include modeled costs and slippage. To protect a position, choose Target + stop-loss exit in Trade. SELL exits a long; BUY covers a short.</p>
     <details className="workspace-details mt-4 text-xs">
@@ -399,12 +399,12 @@ export function PaperTrading({ connected, onSessionExpired, segment = "CASH", wo
         <button type="button" className="secondary-button mt-3 text-xs" disabled={paper.busy || !paper.canTrade}
           onClick={() => { void submit({ type: "CANCEL", orderId: order.id }); }}>Cancel {order.kind} order</button>
       </article>)}
-      {!account ? <p className="paper-empty-state text-xs text-muted">{connected ? "Your orders will appear when the account loads." : "Connect Groww to see your paper orders."}</p>
+      {!account ? <p className="paper-empty-state text-xs text-muted">{connected ? "Your orders will appear when the account loads." : "Connect Kite to see your paper orders."}</p>
         : !visibleOrders.length && <div className="paper-empty-state"><Icon name="shield" className="mx-auto size-7 text-accent" /><h4>No waiting orders</h4><p>Limit orders, GTT triggers and target/stop exits appear here until they fill or are cancelled.</p><button type="button" className="secondary-button mt-4 text-xs" onClick={() => showView("trade")}>Create a paper order</button></div>}
       <p className="mt-4 text-[11px] leading-relaxed text-muted">Orders execute only while the terminal is open, connected and receiving fresh prices. A trigger is not a guaranteed fill price.</p>
     </div>
     <div role="tabpanel" id={`${popupId}-history-panel`} aria-labelledby={`${popupId}-history-tab`} hidden={view !== "history"} tabIndex={0} className="paper-view">
-      {account ? <PaperOrderHistory account={account} segment={segment} /> : <p className="paper-empty-state text-xs text-muted">{connected ? "Your saved history will appear when the account loads." : "Connect Groww to see your private paper history."}</p>}
+      {account ? <PaperOrderHistory account={account} segment={segment} /> : <p className="paper-empty-state text-xs text-muted">{connected ? "Your saved history will appear when the account loads." : "Connect Kite to see your private paper history."}</p>}
       <details className="workspace-details mt-4"><summary>Other order activity ({completedOrders.length})</summary>
         <p className="mt-2 text-xs text-muted">Completed, cancelled, expired and rejected instructions. Only actual fills affect trade performance.</p>
         {completedOrders.toReversed().map((order) =>

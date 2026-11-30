@@ -34,7 +34,7 @@ const run = (data, mode = "MIS") => backtestTechnicalRules(data, mode, Date.pars
 const istDate = (candle) => new Date(candle.time * 1000 + 330 * 60_000).toISOString().slice(0, 10);
 function contract(data, instrumentType = "FUT", expiry = "2026-11-26") {
   return { ...data, segment: "FNO", instrument: {
-    tradingSymbol: "TEST", exchange: "NSE", growwSymbol: "NSE-TEST-26Nov26-FUT",
+    tradingSymbol: "TEST", exchange: "NSE", brokerSymbol: "NSE-TEST-26Nov26-FUT",
     underlying: "TEST", instrumentType, expiry, strikePrice: instrumentType === "FUT" ? null : 100,
     lotSize: 50, tickSize: 0.05,
   } };

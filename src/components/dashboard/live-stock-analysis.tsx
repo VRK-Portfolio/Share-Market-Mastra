@@ -1,17 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { marketAnalysisSchema, stockSymbolSchema } from "../../lib/groww/market-schemas";
+import { marketAnalysisSchema, stockSymbolSchema } from "../../lib/broker/market-schemas";
 import type { AnalysisMode, Interval, MarketAnalysis, MarketSegment } from "../../lib/market/types";
-import type { FnoInstrument } from "../../lib/groww/instrument-schemas";
-import { instrumentSearchResponseSchema } from "../../lib/groww/instrument-schemas";
+import type { FnoInstrument } from "../../lib/broker/instrument-schemas";
+import { instrumentSearchResponseSchema } from "../../lib/broker/instrument-schemas";
 import { IndicatorPanel } from "./indicator-panel";
 import { MarketContext } from "./market-context";
 import { PriceChart } from "./price-chart";
 import { StockOverview } from "./stock-overview";
 import { StockRecommendation } from "./stock-recommendation";
 import { useLiveQuote } from "./use-live-quote";
-import { applyLiveTick } from "../../lib/groww/live-schemas";
+import { applyLiveTick } from "../../lib/broker/live-schemas";
 import { TechnicalVerdict } from "./technical-verdict";
 import { buildFifteenMinuteHistory } from "../../lib/market/fifteen-minute-outlook";
 import { PriceActionConfluence } from "./price-action-confluence";
@@ -44,7 +44,7 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
   const [refreshStatus, setRefreshStatus] = useState<{ key: string; refreshing: boolean; error?: string } | null>(null);
   const normalized = symbol.trim().toUpperCase();
   const valid = stockSymbolSchema.safeParse(normalized).success && (segment === "CASH" || contract !== null);
-  const key = JSON.stringify([normalized, exchange, interval, segment, contract?.growwSymbol, revision]);
+  const key = JSON.stringify([normalized, exchange, interval, segment, contract?.brokerSymbol, revision]);
   const current = result?.key === key ? result : null;
   const data = valid ? current?.data ?? null : null;
   const loading = valid && !current;
@@ -79,7 +79,7 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
     async function restore() {
       try {
         const query = new URLSearchParams({ q: pendingContract, exchange, segment: "FNO" });
-        const response = await fetch(`/api/groww/instruments?${query}`, { cache: "no-store", signal: controller.signal });
+        const response = await fetch(`/api/kite/instruments?${query}`, { cache: "no-store", signal: controller.signal });
         if (controller.signal.aborted) return;
         if (response.status === 401) { onSessionExpired(); return; }
         const body: unknown = await response.json();
@@ -109,7 +109,7 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
       let retryAfterSeconds: number | undefined;
       try {
         const query = new URLSearchParams({ symbol: normalized, exchange, interval: targetInterval, segment });
-        const response = await fetch(`/api/groww/analysis?${query}`, { cache: "no-store", signal: controller.signal });
+        const response = await fetch(`/api/kite/analysis?${query}`, { cache: "no-store", signal: controller.signal });
         if (controller.signal.aborted) return null;
         if (response.status === 401) {
           controller.abort();
@@ -124,18 +124,18 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
               ? Math.max(30, Math.min(86400, Number(retryAfter))) : 60;
           }
           const message = body && typeof body === "object" && "error" in body && typeof body.error === "string"
-            ? body.error : `Groww market-data request failed (${response.status}).`;
+            ? body.error : `Kite market-data request failed (${response.status}).`;
           throw new Error(message);
         }
         const parsed = marketAnalysisSchema.safeParse(body);
         if (!parsed.success || parsed.data.symbol !== normalized || parsed.data.exchange !== exchange || parsed.data.interval !== targetInterval ||
-          parsed.data.segment !== segment || (segment === "FNO" && parsed.data.instrument?.growwSymbol !== contract?.growwSymbol)) {
+          parsed.data.segment !== segment || (segment === "FNO" && parsed.data.instrument?.brokerSymbol !== contract?.brokerSymbol)) {
           throw new Error("The market-data response did not match your selected stock. Please retry.");
         }
         return controller.signal.aborted ? null : { key, data: parsed.data };
       } catch (error) {
         return controller.signal.aborted ? null : {
-          key, error: error instanceof Error ? error.message : "Unable to fetch Groww market data.", retryAfterSeconds,
+          key, error: error instanceof Error ? error.message : "Unable to fetch Kite market data.", retryAfterSeconds,
         };
       }
     }

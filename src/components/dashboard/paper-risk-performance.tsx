@@ -53,9 +53,9 @@ export function PaperRiskPerformance({ terminalExpiresAt }: { terminalExpiresAt:
         <h2 className="font-semibold text-warning">Browser-only protection — not an always-on broker risk system</h2>
         <p className="mt-2 leading-relaxed text-muted">Saved target/stop exits, pending entries and MIS square-off require an open, connected automation-owner trading workspace tab with fresh prices. Closing that tab, going offline, browser suspension or a failed request can leave positions unprotected. This read-only page never takes over automation. Gaps and slippage can exceed planned loss.</p>
       </section>
-      {expired && <p role="alert" className="text-sm text-negative">Groww session expired. Reconnect in the header.</p>}
+      {expired && <p role="alert" className="text-sm text-negative">Kite session expired. Reconnect in the header.</p>}
       {(paper.error || live.error || result.error) && <p role="alert" className="text-sm text-negative">{paper.error || live.error || result.error}</p>}
-      {!connected ? <section className="panel p-6"><h2 className="font-semibold">Connect Groww to review your private paper account</h2><p className="mt-2 text-sm text-muted">Use the connection control in the header. No sample equity or performance is shown.</p></section>
+      {!connected ? <section className="panel p-6"><h2 className="font-semibold">Connect Kite to review your private paper account</h2><p className="mt-2 text-sm text-muted">Use the connection control in the header. No sample equity or performance is shown.</p></section>
         : !account ? <p role="status" className="text-sm text-muted">Loading saved paper account...</p> : <>
         <section className="panel p-5" aria-label="Live paper risk">
           <div className="flex flex-wrap items-center justify-between gap-3">

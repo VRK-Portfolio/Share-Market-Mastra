@@ -8,7 +8,7 @@ import { paperIntradayLeverage, paperQuoteError, paperRequiredMargin, positionKe
 import type { PaperAccount, PaperInstruction, PaperLivePrice, PaperQuote } from "../../lib/market/paper-trading";
 import { paperRiskPolicy, paperRiskReport, paperSuggestedQuantity } from "../../lib/market/paper-risk";
 import { TradingInstrumentSelection } from "./trading-instrument-selection";
-import type { FnoInstrument } from "../../lib/groww/instrument-schemas";
+import type { FnoInstrument } from "../../lib/broker/instrument-schemas";
 import { paperSegment } from "../../lib/market/paper-instruments";
 import { paperDefaultProtection } from "../../lib/market/paper-orders";
 import { paperCharges, paperExecutionPrice, paperFeeDisclosure } from "../../lib/market/paper-costs";
@@ -225,7 +225,7 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
     onSubmit={(event) => { event.preventDefault(); void place("BUY"); }}>
     <TradingInstrumentSelection selection={selection} onSessionExpired={onSessionExpired} onSelection={next => {
       if (next.product !== "CNC" && kind === "GTT") setKind("MARKET");
-      if (next.instrument && next.instrument.growwSymbol !== selection.instrument?.growwSymbol) setQuantity(String(next.instrument.lotSize));
+      if (next.instrument && next.instrument.brokerSymbol !== selection.instrument?.brokerSymbol) setQuantity(String(next.instrument.lotSize));
       setError("");
       onSelection(next);
     }} />
@@ -339,7 +339,7 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
       </> : previewError ? <p role="alert" className="mt-3 text-negative">{previewError}</p>
         : <p className="mt-3 text-muted">Select a stock/contract and enter a valid quantity and price to see the breakdown.</p>}
       <p className="mt-3 text-[11px] leading-relaxed text-muted">{paperFeeDisclosure}</p>
-      <p className="mt-2 text-[11px] text-muted">Rates reviewed 18 Nov 2026. STT rounds to whole rupees per fill; other items round to paise. Delivery DP uses Rs20 before GST (Rs3.50 when sell value is below Rs100), per simulated sell fill. Brokerage is your flat-fee simulation policy, not Groww&apos;s equity pricing.</p>
+      <p className="mt-2 text-[11px] text-muted">Rates reviewed 18 Nov 2026. STT rounds to whole rupees per fill; other items round to paise. Delivery DP uses Rs20 before GST (Rs3.50 when sell value is below Rs100), per simulated sell fill. Brokerage is your flat-fee simulation policy, not Kite&apos;s equity pricing.</p>
       <details className="mt-2 text-[11px] text-muted"><summary className="cursor-pointer">Fee sources</summary>
         <ul className="mt-2 space-y-1">{feeSources.filter(source => !source.label.includes("outdated")).map(source =>
           <li key={source.url}><a href={source.url} target="_blank" rel="noreferrer" className="text-accent underline">{source.label}</a></li>)}

@@ -1,19 +1,19 @@
+import "./helpers/normalized-broker-fixtures.mjs";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, test } from "node:test";
 import { Collection, MongoClient, MongoServerError } from "mongodb";
-import { GET, POST } from "../src/app/api/groww/paper/route.ts";
-import { sessionCookie } from "../src/lib/groww/session.ts";
+import { GET, POST } from "../src/app/api/kite/paper/route.ts";
+import { sessionCookie } from "../src/lib/broker/session.ts";
 import { closePaperDatabase } from "../src/lib/paper/database.ts";
 import { paperAccountIdentity } from "../src/lib/paper/identity.ts";
 import { commandAlreadyApplied, paperStore } from "../src/lib/paper/store.ts";
-import { signExecutionQuote } from "../src/lib/paper/execution-quote.ts";
 import { fillPaperOrder, newPaperAccount, paperSnapshotSchema, PaperTradingError } from "../src/lib/market/paper-trading.ts";
 import { paperTradeHistory } from "../src/lib/market/paper-history.ts";
 import { paperSignalChecks } from "../src/lib/paper/strict-signals.ts";
 import { paperRiskMarket } from "../src/lib/paper/risk-market.ts";
 
-const originalEnv = Object.fromEntries(["MONGODB_URI", "MONGODB_DB", "GROWW_SESSION_SECRET"].map((key) => [key, process.env[key]]));
+const originalEnv = Object.fromEntries(["MONGODB_URI", "MONGODB_DB", "KITE_SESSION_SECRET"].map((key) => [key, process.env[key]]));
 let documents;
 let token;
 let now;
@@ -23,7 +23,7 @@ beforeEach((t) => {
   now = Date.parse("2026-11-17T11:30:00+05:30");
   process.env.MONGODB_URI = "mongodb://127.0.0.1:27017";
   process.env.MONGODB_DB = "stock_terminal_paper_test";
-  process.env.GROWW_SESSION_SECRET = randomBytes(32).toString("hex");
+  process.env.KITE_SESSION_SECRET = randomBytes(32).toString("hex");
   t.mock.method(Date, "now", () => now);
   t.mock.method(console, "error", () => {});
   t.mock.method(paperSignalChecks, "approve", async () => {});
@@ -48,15 +48,15 @@ afterEach(async () => {
   }
 });
 function request(command, accessToken = token, headers = {}) {
-  return new Request("http://localhost/api/groww/paper", {
+  return new Request("http://localhost/api/kite/paper", {
     method: command ? "POST" : "GET",
     headers: { ...(accessToken ? { cookie: sessionCookie(accessToken).split(";")[0] } : {}), ...headers },
     ...(command ? { body: JSON.stringify(command) } : {}),
   });
 }
-const hashOwner = (id) => createHash("sha256").update(`groww-paper:v1:${id}`).digest("hex");
+const hashOwner = (id) => createHash("sha256").update(`kite-paper:v1:${id}`).digest("hex");
 const csv = [
-  "exchange,trading_symbol,groww_symbol,underlying_symbol,instrument_type,expiry_date,strike_price,lot_size,tick_size,segment",
+  "exchange,trading_symbol,broker_symbol,underlying_symbol,instrument_type,expiry_date,strike_price,lot_size,tick_size,segment",
   "NSE,ADANIPORTS,NSE-ADANIPORTS,,EQ,,,1,0.01,CASH",
   "NSE,TEST99NOVFUT,NSE-TEST-23Nov99-FUT,TEST,FUT,2099-11-23,,10,0.05,FNO",
   "NSE,TEST99NOV100CE,NSE-TEST-23Nov99-100-CE,TEST,CE,2099-11-23,100,10,0.05,FNO",
@@ -64,20 +64,20 @@ const csv = [
 function market(t, settings = {}) {
   return t.mock.method(globalThis, "fetch", async (input, init) => {
     const url = new URL(input);
-    if (url.hostname === "growwapi-assets.groww.in") return new Response(csv);
-    if (url.pathname === "/v1/user/detail") {
+    if (url.hostname === "catalog-fixtures.invalid") return new Response(csv);
+    if (url.pathname === "/profile") {
       if (settings.authStatus) return Response.json({ error: "Test provider denial" }, { status: settings.authStatus });
       return Response.json({ status: "SUCCESS", payload: settings.missingOwner ? {} : {
         vendor_user_id: settings.owner ?? "stable-test-user",
       } });
     }
-    if (url.pathname === "/v1/live-data/quote") {
+    if (url.pathname === "/quotes") {
       assert.equal(init.method, "GET");
       assert.equal(url.searchParams.get("segment"), settings.segment ?? "CASH");
       return Response.json({ status: "SUCCESS", payload: {
         last_price: settings.price ?? 100, day_change: 0, day_change_perc: 0,
         ohlc: { open: 100, high: 200, low: 90, close: 100 }, volume: 1000,
-        last_trade_time: settings.stale ? now - 60_001 : now,
+        last_trade_time: settings.tradeTime ?? (settings.stale ? now - 60_001 : now),
       } });
     }
     throw new Error("No broker order or other upstream endpoint is allowed.");
@@ -138,9 +138,7 @@ test("unprotected LIMIT and GTT entries fill without strategy approval while pre
     assert.ok(placed.account.orders.at(-1).reservedCash > 0);
     const processed = await POST(request({
       type: "PROCESS", accountId: placed.accountId, expectedRevision: placed.revision, operationId: randomUUID(),
-      symbol: "ADANIPORTS", exchange: "NSE", quoteProof: signExecutionQuote(token, {
-        symbol: "ADANIPORTS", exchange: "NSE", segment: "CASH", price: 100, tradeTime: now,
-      }),
+      symbol: "ADANIPORTS", exchange: "NSE", quoteProof: "kite:verify-rest",
     }));
     assert.equal(processed.status, 200);
     state = paperSnapshotSchema.parse(await processed.json());
@@ -169,9 +167,7 @@ test("protective exits run before unrelated entry approval and never depend on e
   settings.price = 110;
   const response = await POST(request({
     type: "PROCESS", accountId: queued.accountId, expectedRevision: queued.revision, operationId: randomUUID(),
-    symbol: "ADANIPORTS", exchange: "NSE", quoteProof: signExecutionQuote(token, {
-      symbol: "ADANIPORTS", exchange: "NSE", segment: "CASH", price: 110, tradeTime: now,
-    }),
+    symbol: "ADANIPORTS", exchange: "NSE", quoteProof: "kite:verify-rest",
   }));
   assert.equal(response.status, 200);
   const next = await response.json();
@@ -191,9 +187,7 @@ test("daily loss and legacy halt dates do not block entries, exits or confirmed 
   documents.get(initial.accountId).account.riskHaltDate = "2026-11-17";
   const response = await POST(request({
     type: "PROCESS", accountId: initial.accountId, expectedRevision: 0, operationId: randomUUID(),
-    symbol: "ADANIPORTS", exchange: "NSE", quoteProof: signExecutionQuote(token, {
-      symbol: "ADANIPORTS", exchange: "NSE", segment: "CASH", price: 98, tradeTime: now,
-    }),
+    symbol: "ADANIPORTS", exchange: "NSE", quoteProof: "kite:verify-rest",
   }));
   assert.equal(response.status, 200);
   const observed = await response.json();
@@ -263,8 +257,24 @@ test("server fetches execution prices and persists fills, basis and realized cas
   assert.ok(upstream.mock.calls.every((call) => !String(call.arguments[0]).includes("/order/")));
 });
 
-test("pending-order reservations and signed automatic fills are atomic and idempotent across clients", async (t) => {
-  market(t);
+test("Kite browser tick markers use server REST prices, reject stale quotes and cannot fabricate trigger fills", async t => {
+  const settings = { price: 100 };
+  market(t, settings);
+  const initial = await load();
+  const response = await POST(request(trade(initial, { quoteProof: "kite:verify-rest", protection: undefined })));
+  assert.equal(response.status, 200);
+  const filled = await response.json();
+  assert.ok(filled.account.fills[0].price >= 10000);
+  const forged = await POST(request(trade(filled, { quoteProof: "kite:verify-rest", price: 1 })));
+  assert.equal(forged.status, 400);
+  settings.stale = true;
+  const stale = await POST(request(trade(filled, { quoteProof: "kite:verify-rest" })));
+  assert.equal(stale.status, 400);
+  assert.equal((await load()).account.fills.length, 1);
+});
+
+test("pending-order reservations and server-verified automatic fills are atomic and idempotent across clients", async (t) => {
+  market(t, { price: 99 });
   const initial = await load();
   const placedResponse = await POST(request({
     type: "PLACE", accountId: initial.accountId, expectedRevision: initial.revision, operationId: randomUUID(),
@@ -276,9 +286,7 @@ test("pending-order reservations and signed automatic fills are atomic and idemp
   assert.equal(placed.account.cash, 9_977_633);
   const command = {
     type: "PROCESS", accountId: initial.accountId, expectedRevision: placed.revision, operationId: randomUUID(),
-    symbol: "ADANIPORTS", exchange: "NSE", quoteProof: signExecutionQuote(token, {
-      symbol: "ADANIPORTS", exchange: "NSE", segment: "CASH", price: 99, tradeTime: now,
-    }),
+    symbol: "ADANIPORTS", exchange: "NSE", quoteProof: "kite:verify-rest",
   };
   const results = await Promise.all([POST(request(command)), POST(request({ ...command, operationId: randomUUID() }))]);
   assert.deepEqual(results.map((item) => item.status).sort(), [200, 409]);
@@ -355,7 +363,7 @@ test("missing/tampered authentication, cross-origin requests, client prices, bal
     assert.equal((await POST(request(trade(initial, extra)))).status, 400);
   }
   assert.equal((await load()).revision, 0);
-  assert.equal(upstream.mock.calls.filter((call) => new URL(call.arguments[0]).pathname === "/v1/live-data/quote").length, 0);
+  assert.equal(upstream.mock.calls.filter((call) => new URL(call.arguments[0]).pathname === "/quotes").length, 0);
 });
 
 test("F&O paper API uses verified contract metadata, full funding and shared cash without broker submission", async t => {
@@ -383,21 +391,17 @@ test("F&O paper API uses verified contract metadata, full funding and shared cas
     .every(call => new URL(call.arguments[0]).searchParams.get("segment") === "FNO"));
 });
 
-test("F&O rejects fractional lots, wrong ticks, option writing, edited metadata and cross-segment signed prices atomically", async t => {
+test("F&O rejects fractional lots, wrong ticks, option writing, edited metadata and cross-segment instructions atomically", async t => {
   market(t, { segment: "FNO" });
   const initial = await load();
   const base = { segment: "FNO", symbol: "TEST99NOV100CE", product: "MIS", quantity: 10,
     protection: { targetPrice: 110, stopPrice: 99 } };
   for (const changes of [{ quantity: 1 }, { side: "SELL" }, { protection: { targetPrice: 110.01, stopPrice: 99 } },
-    { instrument: { lotSize: 1 } }, { quoteProof: signExecutionQuote(token, {
-      symbol: base.symbol, exchange: "NSE", segment: "CASH", price: 100, tradeTime: now,
-    }) }]) {
+    { instrument: { lotSize: 1 } }, { segment: "CASH" }]) {
     assert.equal((await POST(request(trade(initial, { ...base, ...changes })))).status, 400);
   }
   assert.equal((await load()).revision, 0);
-  const response = await POST(request(trade(initial, { ...base, quoteProof: signExecutionQuote(token, {
-    symbol: base.symbol, exchange: "NSE", segment: "FNO", price: 100, tradeTime: now,
-  }) })));
+  const response = await POST(request(trade(initial, { ...base, quoteProof: "kite:verify-rest" })));
   assert.equal(response.status, 200);
   const opened = await response.json();
   const sell = await POST(request(trade(opened, { ...base, side: "SELL", protection: undefined })));
@@ -405,8 +409,9 @@ test("F&O rejects fractional lots, wrong ticks, option writing, edited metadata 
   assert.equal((await sell.json()).account.positions.length, 0);
 });
 
-test("F&O pending limits and target exits process signed contract ticks against the same persisted account", async t => {
-  market(t, { segment: "FNO" });
+test("F&O pending limits and target exits reverify contract ticks against the same persisted account", async t => {
+  const settings = { segment: "FNO", price: 100 };
+  market(t, settings);
   let state = await load();
   const identity = { symbol: "TEST99NOV100CE", exchange: "NSE", segment: "FNO" };
   const placed = await POST(request({ type: "PLACE", accountId: state.accountId, expectedRevision: state.revision,
@@ -416,10 +421,9 @@ test("F&O pending limits and target exits process signed contract ticks against 
   state = await placed.json();
   assert.equal(state.account.orders[0].reservedCash, 102405);
   for (const price of [100, 110]) {
+    settings.price = price;
     const processed = await POST(request({ type: "PROCESS", ...identity, accountId: state.accountId,
-      expectedRevision: state.revision, operationId: randomUUID(), quoteProof: signExecutionQuote(token, {
-        ...identity, price, tradeTime: now,
-      }) }));
+      expectedRevision: state.revision, operationId: randomUUID(), quoteProof: "kite:verify-rest" }));
     assert.equal(processed.status, 200);
     state = await processed.json();
   }
@@ -442,23 +446,23 @@ test("stale server quotes and insufficient funds cannot mutate MongoDB balances"
   assert.equal((await load()).revision, 0);
 });
 
-test("a server-signed live price fills despite stale REST data and remains idempotent after proof expiry", async (t) => {
-  const upstream = market(t, { stale: true, price: 99 });
+test("server-verified fills remain idempotent even when later REST data is stale", async (t) => {
+  const settings = { price: 125 };
+  const upstream = market(t, settings);
   const initial = await load();
-  const quoteProof = signExecutionQuote(token, {
-    symbol: "ADANIPORTS", exchange: "NSE", segment: "CASH", price: 125, tradeTime: now,
-  });
-  const command = trade(initial, { quoteProof });
+  const command = trade(initial, { quoteProof: "kite:verify-rest" });
   const response = await POST(request(command));
   assert.equal(response.status, 200);
   const filled = await response.json();
   assert.equal(filled.account.fills[0].price, 12_507);
   assert.equal(filled.account.fills[0].quoteTime, now);
   assert.equal(filled.account.cash, 9_972_617);
-  assert.equal(upstream.mock.calls.filter((call) => new URL(call.arguments[0]).pathname === "/v1/live-data/quote").length, 0);
+  assert.equal(upstream.mock.calls.filter((call) => new URL(call.arguments[0]).pathname === "/quotes").length, 1);
   now += 60_001;
+  settings.stale = true;
   assert.equal((await POST(request(command))).status, 200);
   assert.equal((await load()).account.fills.length, 1);
+  assert.equal(upstream.mock.calls.filter((call) => new URL(call.arguments[0]).pathname === "/quotes").length, 1);
 });
 
 test("stored version-1 positions retain collateral and cash until new leveraged mutations persist version 2", async (t) => {
@@ -488,43 +492,32 @@ test("stored version-1 positions retain collateral and cash until new leveraged 
   assert.equal(closed.account.realized, 14_995);
 });
 
-test("live proofs reject edited prices, another token/instrument, stale or future trades without modifying the account", async (t) => {
-  market(t);
+test("unsupported price proofs are rejected before broker or database work without modifying the account", async (t) => {
+  const upstream = market(t);
+  const database = t.mock.method(paperStore, "load", paperStore.load);
   const initial = await load();
-  const quote = { symbol: "ADANIPORTS", exchange: "NSE", segment: "CASH", price: 125, tradeTime: now };
-  const valid = signExecutionQuote(token, quote);
-  const [payload, signature] = valid.split(".");
-  const edited = { ...JSON.parse(Buffer.from(payload, "base64url").toString()), price: 1 };
-  const proofs = [
-    `${Buffer.from(JSON.stringify(edited)).toString("base64url")}.${signature}`,
-    signExecutionQuote("another-broker-token", quote),
-    signExecutionQuote(token, { ...quote, symbol: "RELIANCE" }),
-    signExecutionQuote(token, { ...quote, exchange: "BSE" }),
-    signExecutionQuote(token, { ...quote, tradeTime: now - 60_001 }),
-    signExecutionQuote(token, { ...quote, tradeTime: now + 5001 }),
-    "malformed-proof",
-  ];
-  for (const quoteProof of proofs) {
+  const calls = upstream.mock.callCount();
+  for (const quoteProof of ["legacy-payload.signature", "malformed-proof", "kite:untrusted", ""]) {
     assert.equal((await POST(request(trade(initial, { quoteProof })))).status, 400);
   }
+  assert.equal(upstream.mock.callCount(), calls);
+  assert.equal(database.mock.callCount(), 1);
   assert.equal((await load()).revision, 0);
   assert.equal((await load()).account.fills.length, 0);
 });
 
-test("proof issuance cannot extend trade freshness and the 60-second boundary is enforced", async (t) => {
-  market(t);
+test("new browser markers cannot extend server trade freshness and the 60-second boundary is enforced", async (t) => {
+  market(t, { price: 125, tradeTime: now });
   let initial = await load();
-  const quote = { symbol: "ADANIPORTS", exchange: "NSE", segment: "CASH", price: 125, tradeTime: now };
-  const quoteProof = signExecutionQuote(token, quote);
+  const quoteProof = "kite:verify-rest";
   now += 60_000;
   assert.equal((await POST(request(trade(initial, { quoteProof })))).status, 200);
   initial = await load();
   now++;
   const expired = await POST(request(trade(initial, { quoteProof })));
   assert.equal(expired.status, 400);
-  assert.match((await expired.json()).error, /expired/);
-  const reissued = signExecutionQuote(token, quote);
-  assert.equal((await POST(request(trade(initial, { quoteProof: reissued })))).status, 400);
+  assert.match((await expired.json()).error, /60 seconds/);
+  assert.equal((await POST(request(trade(initial, { quoteProof: "kite:verify-rest" })))).status, 400);
   assert.equal((await load()).account.fills.length, 1);
 });
 
@@ -562,7 +555,7 @@ test("store compare-and-swap filters, persisted data validation and duplicate-cr
   await assert.rejects(() => paperStore.load(owner));
 });
 
-test("a Groww auth denial remains 401 and never returns another user's data or connection diagnostics", async (t) => {
+test("a Kite auth denial remains 401 and never returns another user's data or connection diagnostics", async (t) => {
   market(t, { authStatus: 401 });
   const response = await GET(request());
   assert.equal(response.status, 401);

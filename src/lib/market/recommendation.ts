@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { marketRequestSchema } from "../groww/market-schemas.ts";
+import { marketRequestSchema } from "../broker/market-schemas.ts";
 import type { AnalysisMode, MarketAnalysis } from "./types.ts";
-import { fnoInstrumentSchema } from "../groww/instrument-schemas.ts";
-import type { FnoInstrument } from "../groww/instrument-schemas.ts";
+import { fnoInstrumentSchema } from "../broker/instrument-schemas.ts";
+import type { FnoInstrument } from "../broker/instrument-schemas.ts";
 import { calculateTechnicalVerdict, indicatorAssessments, indicatorAssessmentSchema, indicatorSnapshot, indicatorSnapshotSchema } from "./technical-verdict.ts";
 export { indicatorNames, indicatorSnapshot, indicatorSnapshotSchema } from "./technical-verdict.ts";
 

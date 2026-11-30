@@ -10,7 +10,7 @@ import { hashTerminalPassword, verifyTerminalPassword } from "../src/lib/auth/pa
 import { terminalAuthStore, terminalCookieName, terminalSession } from "../src/lib/auth/session.ts";
 import { closePaperDatabase } from "../src/lib/paper/database.ts";
 import { proxy } from "../src/proxy.ts";
-import { isSameOrigin } from "../src/lib/groww/session.ts";
+import { isSameOrigin } from "../src/lib/broker/session.ts";
 import { terminalUsers } from "../src/lib/auth/users.ts";
 
 const names = ["TERMINAL_ADMIN_USERNAME", "TERMINAL_ADMIN_PASSWORD_HASH", "TERMINAL_SESSION_SECRET", "MONGODB_URI", "MONGODB_DB", "NODE_ENV"];
@@ -92,7 +92,7 @@ test("login verifies MongoDB bcrypt credentials without environment administrato
   const cookies = response.headers.getSetCookie();
   const cookie = cookies.find((item) => item.startsWith(`${terminalCookieName}=`));
   assert.match(cookie, /HttpOnly; SameSite=Strict; Max-Age=28800; Secure/);
-  assert.ok(cookies.some((item) => item.startsWith("groww-session=") && /Max-Age=0/.test(item)));
+  assert.ok(cookies.some((item) => item.startsWith("kite-session=") && /Max-Age=0/.test(item)));
   const record = [...records.entries()].find(([key]) => key.startsWith("terminal_sessions:"))[1];
   assert.notEqual(record._id, cookie.split(";")[0].split("=")[1]);
   assert.ok(!JSON.stringify(record).includes(password));
@@ -177,8 +177,8 @@ test("proxy redirects page requests and denies all data APIs until administrator
   assert.equal(redirect.status, 307);
   assert.equal(redirect.headers.get("location"), "https://terminal.example/login");
   for (const path of [
-    "/api/groww/session", "/api/groww/analysis", "/api/groww/orders", "/api/groww/paper",
-    "/api/groww/sentiment", "/api/groww/stream", "/api/auth/session",
+    "/api/kite/session", "/api/kite/analysis", "/api/kite/orders", "/api/kite/paper",
+    "/api/kite/sentiment", "/api/kite/stream", "/api/auth/session",
   ]) {
     const response = await proxy(new NextRequest(`https://terminal.example${path}`));
     assert.equal(response.status, 401, path);

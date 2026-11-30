@@ -29,7 +29,7 @@ function feeDraft(fees: FeeAssumptions | null): FeeDraft {
   };
 }
 const feeFields: { key: keyof FeeAssumptions; label: string }[] = [
-  { key: "brokerageOverride", label: "Flat brokerage per order (Rs; blank = Groww formula)" },
+  { key: "brokerageOverride", label: "Flat brokerage per order (Rs; blank = legacy simulation)" },
   { key: "exchangePercent", label: "Exchange transaction (%)" }, { key: "ipftPercent", label: "IPFT (%)" },
   { key: "sebiPercent", label: "SEBI turnover (%)" }, { key: "sttBuyPercent", label: "STT BUY (%)" },
   { key: "sttSellPercent", label: "STT SELL (%)" }, { key: "stampBuyPercent", label: "Stamp duty BUY (%)" },
@@ -73,7 +73,7 @@ export function TradeCalculator({ result, source }: { result: CalculatorPlan; so
         <button type="button" className="secondary-button text-xs" onClick={() => dialog.current?.close()}>Close calculator</button>
       </div>
       <p className="mt-3 text-sm">{source} result / {plan.symbol} / {plan.exchange} / {plan.segment} / {plan.mode} / {plan.decision}</p>
-      <p className="mt-2 text-xs text-muted">Analysis snapshot: {plan.snapshotAt ? new Date(plan.snapshotAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "unavailable"} IST. Prices are captured on opening and do not change with streaming ticks. Calculations update locally as you edit; nothing is sent to Google, Groww or the order journal.</p>
+      <p className="mt-2 text-xs text-muted">Analysis snapshot: {plan.snapshotAt ? new Date(plan.snapshotAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "unavailable"} IST. Prices are captured on opening and do not change with streaming ticks. Calculations update locally as you edit; nothing is sent to Google, Kite or the order journal.</p>
       {plan.entryPrice === null && <p className="mt-3 text-xs text-warning">This result has no new entry plan. The reference quote is used only as an editable cost illustration; missing targets/stop-loss are not fabricated.</p>}
       <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label className="field-label">Sizing mode<select className="field mt-1 w-full" aria-label="Calculator sizing mode" value={draft.sizing}
@@ -117,8 +117,8 @@ export function TradeCalculator({ result, source }: { result: CalculatorPlan; so
         <p className="mt-3 text-xs text-muted">These are alternative exit scenarios, not amounts to add together or guaranteed profit/maximum loss. Slippage and personal income/capital-gains tax are excluded.</p>
       </section>}
       <details className="mt-5 rounded-xl border border-line p-4" open={plan.exchange === "BSE"}>
-        <summary className="cursor-pointer text-sm font-semibold">Review / edit fee assumptions (verified 13 Nov 2026)</summary>
-        <p className="mt-3 text-xs text-muted">NSE transaction/IPFT rates use the March 2026 circular; derivative STT uses April 2026 rates, not older Groww tables. GST applies to brokerage, exchange, IPFT, SEBI and DP, not STT/stamp duty. Brokerage assumes one executed order per leg.</p>
+        <summary className="cursor-pointer text-sm font-semibold">Review / edit fee assumptions (legacy simulation)</summary>
+        <p className="mt-3 text-xs text-muted">Legacy simulation rates are preserved, not a Zerodha tariff estimate. Verify and edit charges against Kite before making an actual trade. NSE transaction/IPFT rates use the March 2026 circular; derivative STT uses April 2026 rates. GST applies to brokerage, exchange, IPFT, SEBI and DP, not STT/stamp duty. Brokerage assumes one executed order per leg.</p>
         {plan.exchange === "BSE" && <p className="mt-3 text-xs text-warning">Confirm your BSE security-group transaction rate and enter a verified IPFT percentage (0 only if your broker confirms none). An unknown rate is never silently assumed zero.</p>}
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{feeFields.map(({ key, label }) =>
           <label key={key} className="field-label">{label}<input aria-label={`Calculator ${key}`} className="field mt-1 w-full" type="number" min="0" step="any"

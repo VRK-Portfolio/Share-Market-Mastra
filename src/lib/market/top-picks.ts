@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { calculateTechnicalVerdict, indicatorNames } from "./technical-verdict.ts";
 import type { MarketAnalysis } from "./types.ts";
-import { stockSymbolSchema } from "../groww/instrument-schemas.ts";
+import { stockSymbolSchema } from "../broker/instrument-schemas.ts";
 
 export { marketMoversUniverse as topPicksUniverse } from "./market-movers.ts";
 export const topPickSchema = z.object({

@@ -3,7 +3,7 @@ import { decimal, money } from "./format";
 import { Icon } from "./icons";
 import { CashStockPicker } from "./cash-stock-picker";
 import { FnoContractPicker } from "./fno-contract-picker";
-import type { FnoInstrument } from "../../lib/groww/instrument-schemas";
+import type { FnoInstrument } from "../../lib/broker/instrument-schemas";
 
 export function StockOverview({ data, symbol, exchange, mode, interval, onIntervalChange, segment, contract, loading, onSymbolChange, onContractChange, onExchangeChange, onModeChange, onRefresh, onSessionExpired }: {
   data: MarketAnalysis | null;

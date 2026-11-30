@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { benchmarkSnapshotSchema, indexListSchema } from "../../lib/groww/benchmark-schemas";
-import type { BenchmarkSnapshot } from "../../lib/groww/benchmark-schemas";
+import { benchmarkSnapshotSchema, indexListSchema } from "../../lib/broker/benchmark-schemas";
+import type { BenchmarkSnapshot } from "../../lib/broker/benchmark-schemas";
 import { calculatePriceActionConfluence } from "../../lib/market/price-action-confluence";
 import type { AnalysisMode, MarketAnalysis } from "../../lib/market/types";
 import { decimal, money } from "./format";
@@ -46,7 +46,7 @@ export function PriceActionConfluence({ data, mode, loading, error, onSessionExp
     const controller = new AbortController();
     void (async () => {
       try {
-        const response = await fetch("/api/groww/sentiment", {
+        const response = await fetch("/api/kite/sentiment", {
           method: "POST", cache: "no-store", signal: controller.signal,
           headers: { "Content-Type": "application/json" }, body: JSON.stringify({ symbol: newsSymbol, exchange: newsExchange }),
         });
@@ -71,7 +71,7 @@ export function PriceActionConfluence({ data, mode, loading, error, onSessionExp
     const controller = new AbortController();
     void (async () => {
       try {
-        const response = await fetch("/api/groww/benchmark?exchange=NSE", { cache: "no-store", signal: controller.signal });
+        const response = await fetch("/api/kite/benchmark?exchange=NSE", { cache: "no-store", signal: controller.signal });
         if (response.status === 401) { onSessionExpired(); return; }
         const parsed = indexListSchema.parse(await responseBody(response));
         if (parsed.indices.some((item) => item.exchange !== "NSE")) throw new Error("Index-list exchange does not match the request.");
@@ -92,7 +92,7 @@ export function PriceActionConfluence({ data, mode, loading, error, onSessionExp
     const controller = new AbortController();
     void (async () => {
       try {
-        const response = await fetch(`/api/groww/benchmark?${new URLSearchParams({ exchange: "NSE", symbol: selected })}`,
+        const response = await fetch(`/api/kite/benchmark?${new URLSearchParams({ exchange: "NSE", symbol: selected })}`,
           { cache: "no-store", signal: controller.signal });
         if (response.status === 401) { onSessionExpired(); return; }
         const snapshot = benchmarkSnapshotSchema.parse(await responseBody(response));

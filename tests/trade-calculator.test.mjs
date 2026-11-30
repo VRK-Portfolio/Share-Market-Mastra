@@ -11,14 +11,14 @@ const input = { sizing: "QUANTITY", quantity: 10, entryPrice: 100, targetPrice: 
 function fno(type = "FUT", decision = "BUY") {
   return {
     ...plan, segment: "FNO", mode: "NRML", decision,
-    instrument: { tradingSymbol: plan.symbol, growwSymbol: "NSE-RELIANCE-23Nov99-FUT", exchange: "NSE",
+    instrument: { tradingSymbol: plan.symbol, brokerSymbol: "NSE-RELIANCE-23Nov99-FUT", exchange: "NSE",
       underlying: "RELIANCE", instrumentType: type, expiry: "2099-11-23",
       lotSize: 50, tickSize: 0.1, strikePrice: type === "FUT" ? null : 100 },
   };
 }
 const estimate = (selection = plan, values = input, fees = defaultFeeAssumptions(selection)) => calculateTradeCosts(selection, values, fees);
 
-test("NSE fee defaults use current 2026 transaction/IPFT split and STT, not outdated Groww derivative tables", () => {
+test("NSE fee defaults use current 2026 transaction/IPFT split and STT, not outdated Broker derivative tables", () => {
   assert.equal(defaultFeeAssumptions(plan).exchangePercent, 0.0030699);
   assert.equal(defaultFeeAssumptions(plan).ipftPercent, 0.0000001);
   assert.equal(defaultFeeAssumptions(fno()).exchangePercent, 0.0018299);

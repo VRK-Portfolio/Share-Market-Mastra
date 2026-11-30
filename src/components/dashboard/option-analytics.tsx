@@ -2,10 +2,10 @@
 
 import { useEffect, useId, useState } from "react";
 import { z } from "zod";
-import { fnoInstrumentSchema } from "../../lib/groww/instrument-schemas";
-import type { FnoInstrument } from "../../lib/groww/instrument-schemas";
-import { optionUnderlyingSnapshotSchema } from "../../lib/groww/option-analytics-schemas";
-import type { FeedSelection } from "../../lib/groww/live-schemas";
+import { fnoInstrumentSchema } from "../../lib/broker/instrument-schemas";
+import type { FnoInstrument } from "../../lib/broker/instrument-schemas";
+import { optionUnderlyingSnapshotSchema } from "../../lib/broker/option-analytics-schemas";
+import type { FeedSelection } from "../../lib/broker/live-schemas";
 import type { AnalysisMode, MarketAnalysis } from "../../lib/market/types";
 import { calculateOptionAnalytics } from "../../lib/market/option-analytics";
 import type { OptionAnalyticsInput } from "../../lib/market/option-analytics";
@@ -44,7 +44,7 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired, pape
   const [entry, setEntry] = useState("");
   const [lots, setLots] = useState("1");
   const [result, setResult] = useState<{ key: string; requestKey: string; data?: Snapshot; error?: string } | null>(null);
-  const key = JSON.stringify([instrument.exchange, instrument.growwSymbol]);
+  const key = JSON.stringify([instrument.exchange, instrument.brokerSymbol]);
   const snapshotAt = data?.fetchedAt;
   const requestKey = JSON.stringify([key, snapshotAt, revision]);
   const current = result?.key === key ? result : null;
@@ -68,7 +68,7 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired, pape
     async function load() {
       try {
         const query = new URLSearchParams({ symbol: instrument.tradingSymbol, exchange: instrument.exchange });
-        const response = await fetch(`/api/groww/option-underlying?${query}`, {
+        const response = await fetch(`/api/kite/option-underlying?${query}`, {
           cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]),
         });
         if (controller.signal.aborted) return;
@@ -97,7 +97,7 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired, pape
   let unavailable: string | null = null;
   try {
     if (!data || data.segment !== "FNO" || data.symbol !== instrument.tradingSymbol || data.exchange !== instrument.exchange ||
-      data.instrument?.growwSymbol !== instrument.growwSymbol) throw new Error("Waiting for the selected option quote.");
+      data.instrument?.brokerSymbol !== instrument.brokerSymbol) throw new Error("Waiting for the selected option quote.");
     if (!snapshot || spot === undefined) throw new Error("A verified underlying price is required. Load or retry the underlying feed.");
     modelInput = {
       instrument, now, premium: data.quote.price, premiumTime: data.quote.lastTradeTime,
@@ -109,7 +109,7 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired, pape
     unavailable = error instanceof Error ? error.message : "Option analytics could not be calculated.";
   }
   const verdict = data?.symbol === instrument.tradingSymbol && data.exchange === instrument.exchange &&
-    data.instrument?.growwSymbol === instrument.growwSymbol ? calculateOptionVerdict(data, mode, modelInput, now) : null;
+    data.instrument?.brokerSymbol === instrument.brokerSymbol ? calculateOptionVerdict(data, mode, modelInput, now) : null;
   const technicalPlan = verdict && data ? calculateTechnicalVerdict(data, mode, now) : null;
   const balance = technicalPlan?.directionalBalance;
   const recommendedEntry = verdict?.decision === "BUY" ? technicalPlan?.entryPrice ?? null : null;

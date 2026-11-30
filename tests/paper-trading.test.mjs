@@ -143,7 +143,7 @@ test("pending exits remain available with negative cash, but new entry reservati
 test("automation requests are emitted only for relevant fresh triggers, expiry or square-off", () => {
   const account = placePaperOrder(newPaperAccount(), limit, now);
   const tick = { symbol: "ADANIPORTS", exchange: "NSE", segment: "CASH", price: 101, tradeTime: now,
-    receivedAt: new Date(now).toISOString(), observedAt: now, paperQuoteProof: "signed-test-proof" };
+    receivedAt: new Date(now).toISOString(), observedAt: now, paperQuoteProof: "kite:verify-rest" };
   assert.equal(nextPaperProcessing(account, { "NSE:ADANIPORTS": tick }, now), null);
   assert.equal(nextPaperProcessing(account, { "NSE:ADANIPORTS": { ...tick, price: 99 } }, now).type, "PROCESS");
   assert.equal(nextPaperProcessing(account, { "NSE:ADANIPORTS": { ...tick, price: 99 } }, now + 60_001), null);

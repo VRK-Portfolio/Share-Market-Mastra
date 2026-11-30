@@ -1,9 +1,10 @@
+import "./helpers/normalized-broker-fixtures.mjs";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, test } from "node:test";
-import { GET } from "../src/app/api/groww/paper/entry-quality/route.ts";
-import { historicalRequests } from "../src/lib/groww/historical-requests.ts";
-import { sessionCookie } from "../src/lib/groww/session.ts";
+import { GET } from "../src/app/api/kite/paper/entry-quality/route.ts";
+import { historicalRequests } from "../src/lib/broker/historical-requests.ts";
+import { sessionCookie } from "../src/lib/broker/session.ts";
 import { assessPaperEntry, paperEntryContext, paperEntryQualitySchema } from "../src/lib/market/paper-entry-quality.ts";
 import { regularMarketSession } from "../src/lib/market/market-session.ts";
 import { fillPaperOrder, newPaperAccount } from "../src/lib/market/paper-trading.ts";
@@ -13,16 +14,16 @@ const now = Date.parse("2026-11-17T11:07:00+05:30");
 const selection = { symbol: "TESTEQ", exchange: "NSE", segment: "CASH", product: "MIS" };
 const quote = (price = 101.1, at = now) => ({ ...selection, price, tradeTime: at });
 const opened = (side = "BUY", price = 101.1) => fillPaperOrder(newPaperAccount(), quote(price), side, 10, now);
-const originalSecret = process.env.GROWW_SESSION_SECRET;
+const originalSecret = process.env.KITE_SESSION_SECRET;
 let token;
 beforeEach(t => {
   token = randomUUID();
-  process.env.GROWW_SESSION_SECRET = randomBytes(32).toString("hex");
+  process.env.KITE_SESSION_SECRET = randomBytes(32).toString("hex");
   t.mock.method(historicalRequests, "run", async (_token, _signal, request) => request());
 });
 afterEach(() => {
-  if (originalSecret === undefined) delete process.env.GROWW_SESSION_SECRET;
-  else process.env.GROWW_SESSION_SECRET = originalSecret;
+  if (originalSecret === undefined) delete process.env.KITE_SESSION_SECRET;
+  else process.env.KITE_SESSION_SECRET = originalSecret;
 });
 
 function history(interval, falling = false) {
@@ -176,12 +177,12 @@ function request(entry, authenticated = true, changes = {}) {
   const query = new URLSearchParams({
     ...selection, entryId: entry.id, ...changes,
   });
-  return new Request(`http://localhost/api/groww/paper/entry-quality?${query}`, {
+  return new Request(`http://localhost/api/kite/paper/entry-quality?${query}`, {
     headers: authenticated ? { cookie: sessionCookie(token).split(";")[0] } : {},
   });
 }
 function mockAccount(t, account, failure, editCandles) {
-  const owner = createHash("sha256").update("groww-paper:v1:entry-test-owner").digest("hex");
+  const owner = createHash("sha256").update("kite-paper:v1:entry-test-owner").digest("hex");
   const store = t.mock.method(paperStore, "load", async id => {
     assert.equal(id, owner);
     return { _id: owner, revision: 1, account, operations: [] };
@@ -189,10 +190,10 @@ function mockAccount(t, account, failure, editCandles) {
   const save = t.mock.method(paperStore, "save", async () => { throw new Error("Assessment must not mutate paper trades."); });
   const upstream = t.mock.method(globalThis, "fetch", async (url, options) => {
     assert.equal(options.headers.Authorization, `Bearer ${token}`);
-    if (url.pathname === "/v1/user/detail") {
+    if (url.pathname === "/profile") {
       return Response.json({ status: "SUCCESS", payload: { vendor_user_id: "entry-test-owner" } });
     }
-    assert.equal(url.pathname, "/v1/historical/candles");
+    assert.equal(url.pathname, "/candles");
     if (failure) return Response.json({ error: "Historical limit reached." }, { status: 429, headers: { "Retry-After": "45" } });
     const interval = url.searchParams.get("candle_interval");
     const frame = history(interval);
@@ -222,11 +223,11 @@ test("endpoint scopes history to the owner's persisted opening fill, not today's
   assert.equal(result.entryId, account.fills[0].id);
   assert.equal(result.entryAt, now);
   assert.equal(result.verdict, "FAVOURABLE");
-  const calls = mocks.upstream.mock.calls.filter(call => call.arguments[0].pathname === "/v1/historical/candles");
+  const calls = mocks.upstream.mock.calls.filter(call => call.arguments[0].pathname === "/candles");
   assert.equal(calls.length, 2);
   for (const { arguments: [url] } of calls) {
     const days = url.searchParams.get("candle_interval") === "15minute" ? 14 : 90;
-    assert.equal(url.searchParams.get("groww_symbol"), "NSE-TESTEQ");
+    assert.equal(url.searchParams.get("broker_symbol"), "NSE-TESTEQ");
     assert.equal(url.searchParams.get("segment"), "CASH");
     assert.equal(Number(url.searchParams.get("end_time")), Math.floor(now / 1000));
     assert.equal(Number(url.searchParams.get("start_time")), Math.floor(now / 1000) - days * 86400);
@@ -257,8 +258,8 @@ test("missing OHLC in completed pre-entry candles still prevents a confirmed ver
   const result = await response.json();
   assert.equal(result.coverage, "NONE");
   assert.equal(result.verdict, "UNAVAILABLE");
-  assert.match(result.summary, /Intraday: Groww omitted OHLC data for 1 completed pre-entry candle/);
-  assert.match(result.summary, /Daily: Groww omitted OHLC data for 1 completed pre-entry candle/);
+  assert.match(result.summary, /Intraday: Kite omitted OHLC data for 1 completed pre-entry candle/);
+  assert.match(result.summary, /Daily: Kite omitted OHLC data for 1 completed pre-entry candle/);
 });
 
 test("closed/replaced position checks stop before history calls and provider failures stay explicit", async t => {
@@ -274,7 +275,7 @@ test("closed/replaced position checks stop before history calls and provider fai
 });
 
 test("F&O entry assessment loads the saved exact contract history without substituting its underlying", async t => {
-  const instrument = { exchange: "NSE", tradingSymbol: "TEST99NOV100PE", growwSymbol: "NSE-TEST-23Nov99-100-PE",
+  const instrument = { exchange: "NSE", tradingSymbol: "TEST99NOV100PE", brokerSymbol: "NSE-TEST-23Nov99-100-PE",
     underlying: "TEST", instrumentType: "PE", expiry: "2099-11-23", strikePrice: 100, lotSize: 10, tickSize: 0.05 };
   const account = fillPaperOrder(newPaperAccount(), { ...quote(), symbol: instrument.tradingSymbol,
     segment: "FNO", product: "NRML", instrument }, "BUY", 10, now);
@@ -286,10 +287,10 @@ test("F&O entry assessment loads the saved exact contract history without substi
   const result = paperEntryQualitySchema.parse(await response.json());
   assert.equal(result.symbol, instrument.tradingSymbol);
   assert.equal(result.segment, "FNO");
-  const calls = mocks.upstream.mock.calls.filter(call => call.arguments[0].pathname === "/v1/historical/candles");
+  const calls = mocks.upstream.mock.calls.filter(call => call.arguments[0].pathname === "/candles");
   assert.equal(calls.length, 2);
   for (const { arguments: [url] } of calls) {
-    assert.equal(url.searchParams.get("groww_symbol"), instrument.growwSymbol);
+    assert.equal(url.searchParams.get("broker_symbol"), instrument.brokerSymbol);
     assert.equal(url.searchParams.get("segment"), "FNO");
   }
 });

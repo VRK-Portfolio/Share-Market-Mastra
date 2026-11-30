@@ -239,7 +239,7 @@ test("daily results use IST boundaries rather than UTC or server-local dates and
 test("daily P&L isolates CASH and F&O and reconciles combined segment results", () => {
   let account = fill(newPaperAccount(), "BUY", 1, 100, false);
   account = fill(account, "SELL", 1, 110, false);
-  const instrument = { exchange: "NSE", tradingSymbol: "TEST26NOVFUT", growwSymbol: "NSE-TEST26NOVFUT",
+  const instrument = { exchange: "NSE", tradingSymbol: "TEST26NOVFUT", brokerSymbol: "NSE-TEST26NOVFUT",
     underlying: "TEST", instrumentType: "FUT", expiry: "2026-11-26", strikePrice: null, lotSize: 10, tickSize: 0.05 };
   const quote = { symbol: instrument.tradingSymbol, exchange: "NSE", product: "NRML", segment: "FNO",
     instrument, price: 100, tradeTime: now };

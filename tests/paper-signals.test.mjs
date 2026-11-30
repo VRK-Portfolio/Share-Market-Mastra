@@ -1,7 +1,8 @@
+import "./helpers/normalized-broker-fixtures.mjs";
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { test } from "node:test";
-import { historicalRequests } from "../src/lib/groww/historical-requests.ts";
+import { historicalRequests } from "../src/lib/broker/historical-requests.ts";
 import { calculateEntryTiming } from "../src/lib/market/entry-timing.ts";
 import { calculateIndicators } from "../src/lib/market/indicators.ts";
 import { PaperTradingError } from "../src/lib/market/paper-trading.ts";
@@ -51,17 +52,17 @@ function upstream(t, data = fixture(), { depthAge = 0, at = now, segment = "CASH
   t.mock.method(Date, "now", () => clock);
   t.mock.method(historicalRequests, "run", async (_token, _signal, request) => request());
   return t.mock.method(globalThis, "fetch", async (url, options) => {
-    if (String(url).startsWith("https://growwapi-assets.groww.in/")) return new Response([
-      "exchange,trading_symbol,groww_symbol,underlying_symbol,instrument_type,expiry_date,strike_price,lot_size,tick_size,segment",
+    if (String(url).startsWith("https://catalog-fixtures.invalid/")) return new Response([
+      "exchange,trading_symbol,broker_symbol,underlying_symbol,instrument_type,expiry_date,strike_price,lot_size,tick_size,segment",
       "NSE,TEST99NOVFUT,NSE-TEST-23Nov99-FUT,TEST,FUT,2099-11-23,,10,0.05,FNO",
       "NSE,TEST99NOV100CE,NSE-TEST-23Nov99-100-CE,TEST,CE,2099-11-23,100,10,0.05,FNO",
     ].join("\n"));
-    assert.equal(url.origin, "https://api.groww.in");
+    assert.equal(url.origin, "https://broker-fixtures.invalid");
     assert.equal(options.method, "GET");
-    if (url.pathname === "/v1/live-data/quote") return Response.json({ status: "SUCCESS", payload: data.payload });
-    assert.equal(url.pathname, "/v1/historical/candles");
+    if (url.pathname === "/quotes") return Response.json({ status: "SUCCESS", payload: data.payload });
+    assert.equal(url.pathname, "/candles");
     assert.equal(url.searchParams.get("segment"), segment);
-    if (segment === "FNO") assert.ok(url.searchParams.get("groww_symbol").startsWith("NSE-TEST-23Nov99-"));
+    if (segment === "FNO") assert.ok(url.searchParams.get("broker_symbol").startsWith("NSE-TEST-23Nov99-"));
     await setImmediate();
     clock = at;
     return Response.json({ status: "SUCCESS", payload: { candles: data.candles.map((bar) =>
@@ -82,7 +83,7 @@ test("F&O approval uses authoritative contract candle symbols, not CASH data or 
     symbol: "TEST99NOVFUT", exchange: "NSE", product: "MIS", segment: "FNO",
   }, "BUY", new AbortController().signal, now);
   assert.ok(calls.mock.calls.some(call => call.arguments[0] instanceof URL &&
-    call.arguments[0].searchParams.get("groww_symbol") === "NSE-TEST-23Nov99-FUT"));
+    call.arguments[0].searchParams.get("broker_symbol") === "NSE-TEST-23Nov99-FUT"));
 });
 
 test("option bearish signals cannot approve uncovered paper SELL entries", async t => {

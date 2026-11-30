@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon } from "./icons";
-import { GrowwConnection } from "./groww-connection";
+import { KiteConnection } from "./kite-connection";
 import { TerminalSessionControls } from "../auth/terminal-session-controls";
 
 export function Header({ connected, onConnectionChange, terminalExpiresAt }: {
@@ -34,7 +34,7 @@ export function Header({ connected, onConnectionChange, terminalExpiresAt }: {
             <Link href="/fno" aria-current={pathname === "/fno" ? "page" : undefined} className={pathname === "/fno" ? "text-accent" : "text-muted hover:text-foreground"}>Futures &amp; options</Link>
           </nav>
           <Link href="/risk" className="text-xs font-medium text-accent underline-offset-4 hover:underline">Risk &amp; performance</Link>
-          <GrowwConnection connected={connected} onConnectionChange={onConnectionChange} />
+          <KiteConnection connected={connected} onConnectionChange={onConnectionChange} />
           <button type="button" className="icon-button" onClick={toggleTheme} aria-label="Toggle light/dark theme">
             <Icon name="sun" className="hidden size-[18px] dark:block" />
             <Icon name="moon" className="size-[18px] dark:hidden" />

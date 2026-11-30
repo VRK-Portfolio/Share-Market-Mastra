@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Nifty100Stock } from "../../lib/groww/nifty100-schemas";
+import type { Nifty100Stock } from "../../lib/broker/nifty100-schemas";
 import { loadStockScreen, requiredScreenerClose, screenerHistoryReady, StockScanError } from "../../lib/market/stock-screener";
 import type { ScreenerMode, StockScreenResult } from "../../lib/market/stock-screener";
 import { screenerCache } from "../../lib/market/screener-cache";
@@ -75,7 +75,7 @@ export function useNifty100Scan(stocks: Nifty100Stock[], onSessionExpired: () =>
             if (error instanceof StockScanError && error.status === 429) {
               delete attempted.current[key];
               setRetryAt(Date.now() + error.retryAfterSeconds * 1000);
-              setNotice(`Groww rate limit: ${error.message} This job remains pending. Resume after the cooldown.`);
+              setNotice(`Kite rate limit: ${error.message} This job remains pending. Resume after the cooldown.`);
               setPaused(true);
               return;
             }
@@ -85,7 +85,7 @@ export function useNifty100Scan(stocks: Nifty100Stock[], onSessionExpired: () =>
             if ((error instanceof StockScanError && error.status === 403) || consecutiveFailures >= 3) {
               shouldStop = true;
               setNotice(error instanceof StockScanError && error.status === 403
-                ? "Groww denied market-data access. Scan paused; verify your subscription before retrying."
+                ? "Kite denied market-data access. Scan paused; verify your subscription before retrying."
                 : "Three consecutive analyses failed. Scan paused to avoid repeatedly calling a failing service.");
               setPaused(true);
             }

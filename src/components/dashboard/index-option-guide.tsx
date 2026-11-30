@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { fnoGuideSchema, optionIndexListSchema } from "../../lib/groww/fno-guide-schemas";
-import type { FnoGuide } from "../../lib/groww/fno-guide-schemas";
-import type { FnoInstrument } from "../../lib/groww/instrument-schemas";
+import { fnoGuideSchema, optionIndexListSchema } from "../../lib/broker/fno-guide-schemas";
+import type { FnoGuide } from "../../lib/broker/fno-guide-schemas";
+import type { FnoInstrument } from "../../lib/broker/instrument-schemas";
 import { optionSideGuidance, optionStrikeMoneyness } from "../../lib/market/option-guide";
 import { money } from "./format";
 
@@ -42,7 +42,7 @@ export function IndexOptionGuide({ exchange, selected, onSelect, onSessionExpire
     const controller = new AbortController();
     async function load() {
       try {
-        const response = await fetch(`/api/groww/fno-guide?exchange=${exchange}`, { cache: "no-store", signal: controller.signal });
+        const response = await fetch(`/api/kite/fno-guide?exchange=${exchange}`, { cache: "no-store", signal: controller.signal });
         if (response.status === 401) { onSessionExpired(); return; }
         const body: unknown = await response.json();
         if (!response.ok) throw new Error(apiError(body));
@@ -70,7 +70,7 @@ export function IndexOptionGuide({ exchange, selected, onSelect, onSessionExpire
     async function load() {
       try {
         const query = new URLSearchParams({ exchange, ...filters });
-        const response = await fetch(`/api/groww/fno-guide?${query}`, { cache: "no-store", signal: controller.signal });
+        const response = await fetch(`/api/kite/fno-guide?${query}`, { cache: "no-store", signal: controller.signal });
         if (response.status === 401) { onSessionExpired(); return; }
         const body: unknown = await response.json();
         if (!response.ok) throw new Error(apiError(body));
@@ -152,12 +152,12 @@ export function IndexOptionGuide({ exchange, selected, onSelect, onSessionExpire
             const nearest = strike === data.nearestStrike;
             const distance = strike - data.spot.price;
             const moneyness = optionStrikeMoneyness(data.type, strike, data.spot.price);
-            return <button type="button" key={instrument.growwSymbol} aria-pressed={selected?.growwSymbol === instrument.growwSymbol}
+            return <button type="button" key={instrument.brokerSymbol} aria-pressed={selected?.brokerSymbol === instrument.brokerSymbol}
               className={`min-w-0 rounded-lg border p-2 text-left ${nearest ? "border-accent bg-accent/10" : "border-line bg-panel"} aria-pressed:ring-2 aria-pressed:ring-accent`}
               onClick={() => onSelect(instrument)}>
               <span className="block font-semibold text-foreground">{money(strike)} {data.type}</span>
               <span className="mt-1 block text-muted">{nearest ? "Nearest · " : ""}{moneyness} · {distance > 0 ? "+" : ""}{Number(distance.toFixed(2))} pts</span>
-              <span className="mt-1 block text-[11px] text-muted">Lot {instrument.lotSize}{selected?.growwSymbol === instrument.growwSymbol ? " · Selected" : ""}</span>
+              <span className="mt-1 block text-[11px] text-muted">Lot {instrument.lotSize}{selected?.brokerSymbol === instrument.brokerSymbol ? " · Selected" : ""}</span>
             </button>;
           })}
         </div>

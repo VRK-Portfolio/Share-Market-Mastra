@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { stockSymbolSchema } from "../groww/instrument-schemas.ts";
+import { stockSymbolSchema } from "../broker/instrument-schemas.ts";
 import { stockAnalysisLinkSchema } from "./stock-screener.ts";
 import type { AnalysisMode, MarketSegment } from "./types.ts";
 

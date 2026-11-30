@@ -1,8 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { orderPreviewSchema, orderResultSchema } from "../../lib/groww/order-schemas";
-import type { OrderPreview, OrderResult, OrderSelection } from "../../lib/groww/order-schemas";
+import { orderPreviewSchema, orderResultSchema } from "../../lib/broker/order-schemas";
+import type { OrderPreview, OrderResult, OrderSelection } from "../../lib/broker/order-schemas";
 
 export function useOrderReview(onSessionExpired: () => void) {
   const pending = useRef(false);
@@ -17,7 +17,7 @@ export function useOrderReview(onSessionExpired: () => void) {
     ["REJECTED", "FAILED", "CANCELLED", "COMPLETED", "EXECUTED", "DELIVERY_AWAITED"].includes(result.brokerStatus));
 
   async function jsonRequest(init: RequestInit, query = "") {
-    const response = await fetch(`/api/groww/orders${query}`, { ...init, signal: AbortSignal.timeout(45_000), cache: "no-store" });
+    const response = await fetch(`/api/kite/orders${query}`, { ...init, signal: AbortSignal.timeout(45_000), cache: "no-store" });
     const body: unknown = await response.json();
     const retainedSession = body && typeof body === "object" && "sessionExpired" in body && body.sessionExpired === false;
     if (response.status === 401 && !retainedSession) onSessionExpired();
@@ -25,7 +25,7 @@ export function useOrderReview(onSessionExpired: () => void) {
   }
   function message(body: unknown) {
     return body && typeof body === "object" && "error" in body && typeof body.error === "string"
-      ? body.error : "Order processing failed. If you confirmed, check Groww by reference before creating another order.";
+      ? body.error : "Order processing failed. If you confirmed, check Kite by reference before creating another order.";
   }
   async function review(order: OrderSelection) {
     if (pending.current || preview || attempted) return;
@@ -54,7 +54,7 @@ export function useOrderReview(onSessionExpired: () => void) {
       if (!response.ok && value.data.state === "UNKNOWN") setError("The request did not confirm execution. Check status; never submit a duplicate.");
     } catch (error) {
       setResult({ reference: preview.reference, execution: preview.order.execution, state: "UNKNOWN",
-        message: "Confirmation was sent, but its outcome could not be verified. Do not submit another order. Check status or check this reference in Groww." });
+        message: "Confirmation was sent, but its outcome could not be verified. Do not submit another order. Check status or check this reference in Kite." });
       setError(error instanceof Error ? error.message : "Unable to confirm order outcome.");
     } finally { pending.current = false; setBusy(false); }
   }
@@ -67,7 +67,7 @@ export function useOrderReview(onSessionExpired: () => void) {
       const value = orderResultSchema.parse(body);
       if (value.reference !== preview.reference || value.execution !== preview.order.execution) throw new Error("Order status did not match your reference.");
       setResult(value);
-    } catch (error) { setError(error instanceof Error ? error.message : "Could not verify order status. Check Groww; do not resubmit."); }
+    } catch (error) { setError(error instanceof Error ? error.message : "Could not verify order status. Check Kite; do not resubmit."); }
     finally { pending.current = false; setBusy(false); }
   }
   function edit() {

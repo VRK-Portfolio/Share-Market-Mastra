@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isSameOrigin, clearSessionCookie } from "../../../../lib/groww/session.ts";
+import { isSameOrigin, clearSessionCookie } from "../../../../lib/broker/session.ts";
 import { terminalEmailSchema, terminalUsers } from "../../../../lib/auth/users.ts";
 import {
   authFailure, authResponseHeaders, terminalAuthStore, terminalConfiguration, terminalCookie,

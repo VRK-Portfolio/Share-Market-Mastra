@@ -5,7 +5,7 @@ import type { PaperAccount, PaperInstruction, PaperLivePrice, PaperQuote } from 
 import { regularMarketSession } from "./market-session.ts";
 import { paperEstimatedFees } from "./paper-costs.ts";
 import { paperContractError, paperPriceKey, paperSegment } from "./paper-instruments.ts";
-import type { FnoInstrument } from "../groww/instrument-schemas.ts";
+import type { FnoInstrument } from "../broker/instrument-schemas.ts";
 
 const cents = (value: number) => Math.round(value * 100);
 const findPosition = (account: PaperAccount, order: Pick<PaperOrder, "symbol" | "exchange" | "product" | "segment">) =>

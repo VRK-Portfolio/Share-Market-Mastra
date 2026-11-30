@@ -10,7 +10,7 @@ export function LoginForm() {
     <section className="panel w-full max-w-sm p-6 sm:p-8" aria-labelledby="login-title">
       <p className="text-sm font-bold tracking-tight">Trade<span className="text-accent">Terminal</span></p>
       <h1 id="login-title" className="mt-5 text-2xl font-semibold">Sign in</h1>
-      <p className="mt-2 text-sm text-muted">Private terminal access. Connect your Groww account after signing in.</p>
+      <p className="mt-2 text-sm text-muted">Private terminal access. Connect your Kite account after signing in.</p>
       <form className="mt-6 space-y-4" onSubmit={async (event) => {
         event.preventDefault();
         if (pending.current) return;
