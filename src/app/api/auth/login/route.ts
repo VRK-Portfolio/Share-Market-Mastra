@@ -2,7 +2,7 @@ import { z } from "zod";
 import { isSameOrigin, clearSessionCookie } from "../../../../lib/broker/session.ts";
 import { terminalEmailSchema, terminalUsers } from "../../../../lib/auth/users.ts";
 import {
-  authFailure, authResponseHeaders, terminalAuthStore, terminalConfiguration, terminalCookie,
+  authFailure, authResponseHeaders, terminalAuthStore, terminalConfiguration, terminalCookie, terminalLoginConfiguration,
 } from "../../../../lib/auth/session.ts";
 
 export const maxDuration = 30;
@@ -18,6 +18,9 @@ export async function POST(request: Request) {
   const parsed = credentialsSchema.safeParse(body);
   if (!parsed.success) return Response.json({ error: "Enter a valid email and password." }, { status: 400, headers: authResponseHeaders });
   try {
+    if (terminalLoginConfiguration().mode === "kite") {
+      return Response.json({ error: "Use Sign in with Kite for terminal access." }, { status: 403, headers: authResponseHeaders });
+    }
     const configuration = terminalConfiguration();
     const now = Date.now();
     if (!await terminalAuthStore.reserveAttempt(configuration.version, now)) {

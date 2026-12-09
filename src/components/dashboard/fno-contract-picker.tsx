@@ -5,6 +5,7 @@ import { instrumentSearchResponseSchema } from "../../lib/broker/instrument-sche
 import type { FnoInstrument } from "../../lib/broker/instrument-schemas";
 import { money } from "./format";
 import { IndexOptionGuide } from "./index-option-guide";
+import { OptionOpportunities } from "./option-opportunities";
 
 export function FnoContractPicker({ exchange, selected, onSelect, onSessionExpired, compact = false }: {
   exchange: "NSE" | "BSE";
@@ -99,7 +100,8 @@ export function FnoContractPicker({ exchange, selected, onSelect, onSessionExpir
   return (
     <div className="field-label min-w-0 flex-1 sm:max-w-md"
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-      <div ref={guide} className={compact ? "relative float-right" : "relative mb-3"}
+      <div className={compact ? "relative float-right flex flex-wrap justify-end gap-2" : "relative mb-3 flex flex-wrap gap-2"}>
+      <div ref={guide} className="min-w-0 flex-1"
         onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setGuideOpen(false); }}
         onKeyDown={event => {
           if (event.key === "Escape" && guideOpen) {
@@ -113,6 +115,12 @@ export function FnoContractPicker({ exchange, selected, onSelect, onSessionExpir
           setFilters({ q: instrument?.tradingSymbol ?? "", type: "ALL", expiry: "", strike: "", page: 1 });
           setOpen(false); setActive(0); onSelect(instrument);
         }} /></div>}
+      </div>
+      <OptionOpportunities exchange={exchange} onSessionExpired={onSessionExpired} onSelect={instrument => {
+        setFilters({ q: instrument.tradingSymbol, type: "ALL", expiry: "", strike: "", page: 1 });
+        setSelectionSource(instrument.brokerSymbol);
+        setOpen(false); setGuideOpen(false); setActive(0); onSelect(instrument);
+      }} />
       </div>
       <label htmlFor={id}>{compact ? "Contract" : "Selected contract"}</label>
       <div className="relative mt-2">

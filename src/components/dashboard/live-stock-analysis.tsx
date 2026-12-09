@@ -18,6 +18,7 @@ import { PriceActionConfluence } from "./price-action-confluence";
 import { analysisLinkUrl } from "../../lib/market/analysis-link";
 import type { AnalysisLink } from "../../lib/market/analysis-link";
 import { OptionAnalytics } from "./option-analytics";
+import { ShortTermPriceScenarios } from "./short-term-price-scenarios";
 
 type SearchResult =
   | { key: string; data: MarketAnalysis; error?: never }
@@ -58,7 +59,7 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
   const forecastData = forecastSnapshot && live.tick ? applyLiveTick(forecastSnapshot, live.tick) : forecastSnapshot;
   const refreshCurrent = refreshStatus?.key === key ? refreshStatus : null;
   const technicalSummary = displayData ? <TechnicalVerdict key={`technical:${key}:${mode}`} data={displayData} mode={mode}
-    compact historyData={data ?? undefined}
+    compact historyData={data ?? undefined} showPriceScenarios={false}
     forecastData={forecastData} forecastHistory={forecastHistory} forecastLoading={valid && !forecastCurrent} forecastError={forecastCurrent?.error}
     onSessionExpired={onSessionExpired} /> : loading && <div role="status" className="panel p-5 text-sm text-muted">Checking the setup for {normalized}...</div>;
   const missingVolumes = data?.candles.filter((candle) => candle.volume === null).length ?? 0;
@@ -215,6 +216,11 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
         {live.error && <p role="alert" className="w-full break-words text-negative">{live.error}</p>}
         {refreshCurrent?.error && <p role="alert" className="w-full break-words text-negative">Snapshot refresh failed: {refreshCurrent.error} Last successful snapshot shown.</p>}
       </div>}
+      {valid && <>
+        <ShortTermPriceScenarios data={forecastData} loading={!forecastCurrent} error={forecastCurrent?.error} />
+        {segment === "CASH" && <PriceActionConfluence key={JSON.stringify([normalized, exchange, segment])} data={forecastData} mode={mode}
+          loading={!forecastCurrent} error={forecastCurrent?.error} onSessionExpired={onSessionExpired} />}
+      </>}
       {!normalized && <div role="status" className="rounded-xl border border-dashed border-line px-5 py-7">
         <p className="text-sm font-semibold">Select a {segment === "CASH" ? "stock" : "contract"} to see its verdict.</p>
       </div>}
@@ -234,10 +240,6 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
       <details className="workspace-details"><summary>Charts &amp; advanced analysis</summary>
       <div className="mt-3 space-y-3">
       {segment === "FNO" && contract && contract.instrumentType !== "FUT" && technicalSummary}
-      <details className="workspace-details"><summary>Price action &amp; market confirmation</summary>
-        <div className="mt-3"><PriceActionConfluence key={JSON.stringify([normalized, exchange, segment])} data={forecastData} mode={mode}
-          loading={valid && !forecastCurrent} error={forecastCurrent?.error} onSessionExpired={onSessionExpired} /></div>
-      </details>
       <div className="grid min-w-0 gap-3 md:grid-cols-2">
       <details className="workspace-details"><summary>Price chart &amp; timeframe</summary>
         <div className="mt-3"><PriceChart data={data} interval={interval} onInterval={(value) => { setInterval(value); setRevision((current) => current + 1); }} /></div>

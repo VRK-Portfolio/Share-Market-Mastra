@@ -8,6 +8,7 @@ import { brokerFnoQuoteSchema, brokerFnoCandleHistorySchema } from "../src/lib/b
 import { kiteCsv, kiteQuote } from "./helpers/kite-fixtures.mjs";
 import { GET as authorizeFeed } from "../src/app/api/kite/stream/route.ts";
 import { sessionCookie } from "../src/lib/broker/session.ts";
+import { GET as indexBenchmark } from "../src/app/api/kite/benchmark/route.ts";
 
 const names = ["KITE_API_KEY", "KITE_API_SECRET", "KITE_SESSION_SECRET"];
 const original = Object.fromEntries(names.map(name => [name, process.env[name]]));
@@ -43,6 +44,46 @@ test("Kite quote normalization preserves rupees, IST last-trade timestamps, dept
   assert.equal(quote.depth.buy[0].price, 99.95);
   assert.equal(brokerFnoQuoteSchema.parse(normalizeKiteQuote(kiteQuote(now, { last_trade_time: null }))).lastTradeTime, null);
   assert.throws(() => normalizeKiteQuote(kiteQuote(now, { last_price: "100" })));
+});
+test("exchange quote timestamps remain separate when an index has no last-trade time", () => {
+  const raw = kiteQuote(now, { last_trade_time: null, timestamp: "2026-11-17 11:30:00" });
+  const quote = brokerFnoQuoteSchema.parse(normalizeKiteQuote(raw));
+  assert.equal(quote.lastTradeTime, null);
+  assert.equal(quote.quoteTime, Date.parse("2026-11-17T11:30:00+05:30"));
+});
+test("all header benchmarks load with quote timestamps even when the BSE catalogue contains ratio indices", async t => {
+  const csv = `${kiteCsv}\n${[
+    "260361,1007,NIFTY BANK,NIFTY BANK,0,,0,0,1,EQ,INDICES,NSE",
+    "265,1008,SENSEX,SENSEX,0,,0,0,0,EQ,INDICES,BSE",
+    "521,1009,BSE SENSEX SIXTY65:35,BSE SENSEX SIXTY65:35,0,,0,0,0,EQ,INDICES,BSE",
+    "777,1010,BSE LGMD 60:40 ST DIV 50,BSE LGMD 60:40 ST DIV 50,0,,0,0,0,EQ,INDICES,BSE",
+  ].join("\n")}`;
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async input => {
+    const url = new URL(input);
+    if (url.pathname === "/instruments") return new Response(csv);
+    assert.equal(url.pathname, "/quote");
+    const keys = url.searchParams.getAll("i");
+    requests.push(...keys);
+    return Response.json({ status: "success", data: Object.fromEntries(keys.map(key =>
+      [key, kiteQuote(now, { last_trade_time: null, timestamp: new Date(now).toISOString() })])) });
+  });
+  const cookie = sessionCookie("private-token").split(";")[0];
+  for (const [exchange, symbol] of [["NSE", "NIFTY"], ["NSE", "BANKNIFTY"], ["BSE", "SENSEX"]]) {
+    const response = await indexBenchmark(new Request(`https://terminal.test/api/kite/benchmark?${new URLSearchParams({ exchange, symbol })}`,
+      { headers: { cookie } }));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.symbol, symbol);
+    assert.equal(body.quoteTime, now);
+    assert.equal(body.lastTradeTime, null);
+  }
+  const list = await indexBenchmark(new Request("https://terminal.test/api/kite/benchmark?exchange=BSE", { headers: { cookie } }));
+  assert.equal(list.status, 200);
+  assert.ok((await list.json()).indices.some(item => item.tradingSymbol === "BSESENSEXSIXTY65-35"));
+  const ratio = await indexBenchmark(new Request("https://terminal.test/api/kite/benchmark?exchange=BSE&symbol=BSELGMD60-40STDIV50", { headers: { cookie } }));
+  assert.equal(ratio.status, 200);
+  assert.deepEqual(requests, ["NSE:NIFTY 50", "NSE:NIFTY BANK", "BSE:SENSEX", "BSE:BSE LGMD 60:40 ST DIV 50"]);
 });
 test("HTTP adapter uses only Kite endpoints with official headers and maps historical intervals and timezone offsets", async t => {
   const requests = [];

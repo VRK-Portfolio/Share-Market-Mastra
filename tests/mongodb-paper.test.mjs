@@ -12,6 +12,9 @@ import { fillPaperOrder, newPaperAccount, paperSnapshotSchema, PaperTradingError
 import { paperTradeHistory } from "../src/lib/market/paper-history.ts";
 import { paperSignalChecks } from "../src/lib/paper/strict-signals.ts";
 import { paperRiskMarket } from "../src/lib/paper/risk-market.ts";
+import { nextPaperProcessing, paperProcessingAttemptKey } from "../src/lib/market/paper-orders.ts";
+import { paperPriceKey } from "../src/lib/market/paper-instruments.ts";
+import { paperExecutionPrice } from "../src/lib/market/paper-costs.ts";
 
 const originalEnv = Object.fromEntries(["MONGODB_URI", "MONGODB_DB", "KITE_SESSION_SECRET"].map((key) => [key, process.env[key]]));
 let documents;
@@ -175,6 +178,60 @@ test("protective exits run before unrelated entry approval and never depend on e
   assert.equal(next.account.fills.at(-1).reason, "TARGET");
   assert.equal(next.account.orders.find(order => order.kind === "LIMIT").status, "PENDING");
   assert.equal(approval.mock.callCount(), 0);
+});
+
+test("stream-triggered targets and stops survive a missed REST crossing, persist actual fills and cannot execute twice", async t => {
+  const settings = { price: 100, segment: "CASH" };
+  market(t, settings);
+  let state = await load();
+  for (const [segment, side, crossedPrice, reason] of [
+    ["CASH", "BUY", 110, "TARGET"], ["CASH", "BUY", 90, "STOP_LOSS"],
+    ["CASH", "SELL", 90, "TARGET"], ["CASH", "SELL", 110, "STOP_LOSS"],
+    ["FNO", "BUY", 110, "TARGET"], ["FNO", "BUY", 95, "STOP_LOSS"],
+  ]) {
+    settings.segment = segment; settings.price = 100;
+    const identity = { symbol: segment === "CASH" ? "ADANIPORTS" : "TEST99NOV100CE",
+      exchange: "NSE", segment, product: segment === "CASH" ? "MIS" : "NRML" };
+    const count = state.account.fills.length;
+    const enteredResponse = await POST(request(trade(state, { ...identity, side, quantity: 10,
+      protection: side === "BUY" ? { targetPrice: 110, stopPrice: 99 } : { targetPrice: 90, stopPrice: 110 } })));
+    assert.equal(enteredResponse.status, 200);
+    state = paperSnapshotSchema.parse(await enteredResponse.json());
+    const tick = { ...identity, price: crossedPrice, tradeTime: now, observedAt: now,
+      receivedAt: new Date(now).toISOString(), paperQuoteProof: "kite:verify-rest" };
+    const prices = { [paperPriceKey(identity)]: tick };
+    const instruction = nextPaperProcessing(state.account, prices, now);
+    assert.ok(instruction);
+    const attempted = paperProcessingAttemptKey(state.account, instruction, prices);
+    const processCommand = current => ({ ...instruction, accountId: current.accountId,
+      expectedRevision: current.revision, operationId: randomUUID() });
+    const missed = await POST(request(processCommand(state)));
+    assert.equal(missed.status, 200);
+    state = paperSnapshotSchema.parse(await missed.json());
+    assert.equal(state.account.fills.length, count + 1);
+    assert.equal(state.account.orders.at(-1).status, "PENDING");
+    assert.equal(paperProcessingAttemptKey(state.account, instruction, prices), attempted);
+    now += 1000;
+    settings.price = crossedPrice;
+    const freshPrices = { [paperPriceKey(identity)]: { ...tick, observedAt: now, tradeTime: now, receivedAt: new Date(now).toISOString() } };
+    assert.notEqual(paperProcessingAttemptKey(state.account, instruction, freshPrices), attempted);
+    const retry = processCommand(state);
+    const exitResponse = await POST(request(retry));
+    assert.equal(exitResponse.status, 200);
+    state = paperSnapshotSchema.parse(await exitResponse.json());
+    const exit = state.account.fills.at(-1);
+    assert.equal(state.account.positions.length, 0);
+    assert.equal(state.account.fills.length, count + 2);
+    assert.equal(exit.reason, reason);
+    assert.equal(exit.price, Math.round(paperExecutionPrice(crossedPrice, side === "BUY" ? "SELL" : "BUY",
+      segment === "CASH" ? 0.01 : 0.05) * 100));
+    assert.equal(state.account.orders.at(-1).fillPrice, exit.price);
+    assert.equal(state.account.orders.at(-1).status, "FILLED");
+    assert.equal(state.account.cash, state.account.initialBalance + state.account.realized);
+    assert.equal((await POST(request(retry))).status, 200);
+    assert.deepEqual((await load()).account, state.account);
+    assert.equal(nextPaperProcessing(state.account, freshPrices, now), null);
+  }
 });
 
 test("daily loss and legacy halt dates do not block entries, exits or confirmed resets", async t => {

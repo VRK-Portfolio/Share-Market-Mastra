@@ -7,7 +7,7 @@ import { kiteQuote } from "./quotes.ts";
 const number = z.number().finite();
 const quoteSchema = z.object({
   last_price: number.nonnegative(), ohlc: z.object({ open: number, high: number, low: number, close: number }),
-  volume: number.nullish(), last_trade_time: z.string().nullish(),
+  volume: number.nullish(), last_trade_time: z.string().nullish(), timestamp: z.string().nullish(),
   oi: number.nullish(),
   depth: z.object({ buy: z.array(z.object({ price: number, quantity: number })), sell: z.array(z.object({ price: number, quantity: number })) }).optional(),
 });
@@ -22,6 +22,7 @@ export function normalizeKiteQuote(raw: unknown) {
     last_price: quote.last_price, day_change: change, day_change_perc: quote.ohlc.close > 0 ? change / quote.ohlc.close * 100 : 0,
     ohlc: quote.ohlc, volume: quote.volume ?? null,
     last_trade_time: quote.last_trade_time ? kiteTimestamp(quote.last_trade_time) : null,
+    quote_time: quote.timestamp ? kiteTimestamp(quote.timestamp) : null,
     open_interest: quote.oi ?? null, oi_day_change: null, implied_volatility: null,
     ...(quote.depth ? { depth: quote.depth } : {}),
   } };

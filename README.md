@@ -46,6 +46,25 @@ schema export such as `cashInstrumentSearchSchema.safeParse`, restart
   with MongoDB-backed revocable sessions and persistent login throttling.
 - Responsive Tailwind CSS layout with persistent light/dark themes.
 - Debounced stock-name/symbol dropdown search for NSE/BSE CASH stocks.
+- **Contract opportunities**, beside **Find stock / index options near spot**, opens
+  a selectable, ranked option-contract popup and automatically scans verified
+  **indices only** on the selected exchange. Stock options remain available through
+  manual contract search, but are excluded from the opportunity scanner.
+  Edit premium target/stop percentages, annual rate and dividend assumptions and
+  choose **Rescan index options** to update results. Each index contributes up to three nearby strikes
+  per CE/PE side at its nearest unexpired expiry (not the whole options chain).
+  The default filter is at least 60% **model gross profit probability**; no match
+  is a valid result. A 128-step risk-neutral binomial model uses fixed IV inferred
+  from synchronized, same-day spot/premium trades under 60 seconds old.
+  Profit means a target exit, or a profitable expiry if neither exit barrier hit;
+  target-hit and expiry-only probabilities are displayed separately. Monitoring
+  is discrete, so barrier odds are grid-sensitive, not continuous-time estimates.
+  These are not empirical win rates, directional forecasts or entry approvals.
+  Fees, spreads, slippage, jumps and IV changes are excluded; the full premium
+  remains at risk despite a stop. A full scan can take minutes; stale candidates
+  must be refreshed before selection. Errors and partial scans are explicit.
+  Selection loads only the exact contract into the ticket, without submitting
+  orders or treating the model target/stop as an approved trading plan.
 - Actual Kite quotes and 15m/1h/1D historical candles, with volume, hover OHLC
   and overlay toggles.
 - MIS/CNC display presets for technical indicator cards.
@@ -69,6 +88,38 @@ Prices may reflect
 the last trading session when markets are closed. This is not investment advice.
 
 ## Private terminal login
+
+### Single sign-in with Kite
+
+To skip the separate terminal email/password login, keep the existing MongoDB
+user and terminal session secret, and set these **server-only** variables:
+
+```dotenv
+TERMINAL_LOGIN_MODE=kite
+TERMINAL_KITE_USER_ID=<approved Zerodha user ID>
+TERMINAL_KITE_USER_EMAIL=<existing MongoDB terminal user email>
+```
+
+Keep the existing `KITE_API_KEY`, `KITE_API_SECRET`, `KITE_SESSION_SECRET` and
+registered `KITE_REDIRECT_URI` settings, then restart/redeploy. The login page
+shows **Sign in with Kite** instead of a password form. Successful, state-validated
+Zerodha authentication creates both the terminal session and the Kite connection.
+Only the exact configured Kite user ID is admitted, mapped to the existing
+terminal user; other Kite accounts and password login are denied. Missing account
+settings or a missing MongoDB user deny access rather than enabling public access.
+There is no automatic user registration.
+
+Zerodha still requires its password/TOTP and daily login. Terminal sessions
+remain revocable and expire after eight hours. Changing the approved account,
+mapped email or login mode invalidates existing terminal sessions. All data APIs
+remain protected; only the same-origin `POST /api/kite/session` login start is
+additionally available before terminal authentication. Use upstream rate limiting
+for this public OAuth entry point. Sign out clears both sessions and pending OAuth
+state. Set `TERMINAL_LOGIN_MODE=password` (or unset it) to restore the two-step flow.
+The password setup below is a one-time administrator task, not an extra daily
+sign-in in Kite-only mode.
+
+### Terminal password mode (default)
 
 Configure MongoDB in the ignored `.env`, then run `npm run setup:terminal-login`
 locally. It prompts for an email, display name and hidden password, and saves an
@@ -124,12 +175,12 @@ its SHA-256 token hash, user ID, expiry and a credential-version marker. Deletin
 the user, changing its email/password hash or rotating the session secret
 invalidates existing sessions. Expired sessions
 are rejected immediately, independently of TTL cleanup. **Sign out** revokes the
-server record and clears both the terminal and Kite cookies. Logging in also
+server record and clears both the terminal and Kite cookies. Password login also
 clears any previous Kite connection so broker access must be explicitly connected
 again. The terminal checks session validity on focus and every 30 seconds; APIs
 enforce it on every request.
 
-Login allows at most **five attempts per fixed 15-minute window**, shared across
+Password login allows at most **five attempts per fixed 15-minute window**, shared across
 instances and callers for this private administrator (including successful
 attempts). Excess requests return 429 with Retry-After. A wrong username and
 wrong password produce the same error. Limits are intentionally global rather
@@ -491,8 +542,12 @@ They are not real broker GTT orders and no background server worker runs after
 the terminal closes. Browser throttling or network outages can delay execution.
 Reconnection checks current observed prices, not missed historical crossings.
 The client evaluates ticks locally and submits a signed-price processing command
-only for a matching trigger, order expiry or MIS square-off; unchanged ticks do
-not poll the paper-account API. Daily loss guidance does not generate processing
+only for a matching trigger, order expiry or MIS square-off; unchanged price
+observations do not poll the paper-account API. If the server's verification price
+has moved back inside the target/stop, protection stays pending and a fresh
+observation permits another attempt. Saved order fill prices match the actual
+simulated fills, including adverse slippage and tick rounding.
+Daily loss guidance does not generate processing
 requests or persisted entry locks. The server independently rechecks execution rules.
 Concurrent tabs use the same revision/idempotency checks, preventing double fills.
 An exclusive browser automation lock also prevents competing tabs from driving
@@ -796,7 +851,13 @@ Daily candles are not filtered by their intraday start clock. Missing bars or
 session boundaries within the retained intraday history still prevent testing,
 because stop/target outcomes could have occurred during the unobserved period.
 
-The **15-30m scenarios** disclosure still shows current heuristic price ranges.
+The **15-30m price scenarios** and **Price action & confluence** cards appear
+directly below the live quote/status, expanded by default on desktop and mobile.
+Price action & confluence is shown only for CASH stocks, not futures or options.
+The 15-30m scenario card remains available for both CASH and F&O.
+The scenario card shows current heuristic 15- and 30-minute ranges using the
+live reference price and the dedicated 15-minute indicator snapshot; calculations
+and freshness checks are unchanged.
 The terminal no longer offers saved-scenario controls, monitoring or notifications.
 Previously saved browser records are not deleted, but are no longer loaded or
 processed. Scenario ranges are not calibrated forecasts or guaranteed prices.
@@ -805,14 +866,41 @@ The verdict-first workspace keeps stock/mode selection, LTP, day change and
 trade/snapshot times above the decision. Verdict, directional percentages and
 reference levels stay visible. Options lead with the option-aware verdict and
 gross expiry probability; the separate technical signal is expandable.
+F&O technical cards use a numbered, safety-first review order: ATR risk sizing,
+then VWAP for MIS, EMA20/50, SuperTrend, RSI and MACD. NRML puts optional VWAP
+context last. All required checks remain mandatory; these numbers are display
+priority, not weights or measured predictive importance. Futures cards use
+contract prices; options cards use premium candles, not underlying spot direction.
+Volume, OI, OI change and raw provider IV are available as additional context,
+not new entry votes.
+The main options verdict also shows expiry, theta, model IV, vega, delta and gamma
+in a visible priority risk summary before expiry POP. Model values remain
+unavailable when live inputs fail validation; only listed expiry is independent
+of prices. These are long-option, per-unit model sensitivities, not trade signals.
+Full Greeks, including rho, and model inputs remain in the detailed section.
 Technical indicators remain visible as compact value-and-signal cards.
-Charts, price-action confirmation, model inputs, Greeks and detailed explanations
+Charts, model inputs, the full Greeks table and detailed explanations
 are collapsed by default on desktop and mobile.
 Indicator snapshot combines all seven indicator values and rule signals,
 with the selected mode's indicators first. Evidence explanations are expandable.
 Rules, freshness and risk notes are expandable inside that same panel; there is
 no separate full-evidence section in the setup decision. Price-relative evidence
 uses the same live quote as the decision while candle values remain snapshots.
+
+The header shows NIFTY 50, BANK NIFTY and SENSEX next to TradeTerminal after Kite
+connection. Verified index snapshots provide the previous-close baseline, refresh
+every 60 seconds while the page is visible, and share the existing live-price feed.
+Levels, point changes and percentage changes are green above previous close, red
+below it and neutral when unchanged or stale (over 60 seconds old). Day direction
+is not a technical BUY/SELL signal. Old-session baselines cannot color a new-session
+tick. Disconnection, missing quotes, refresh errors and stream failures are explicit;
+no sample index values are shown.
+Index freshness uses Kite's exchange quote timestamp (indices have no executed
+last-trade time), never the REST receipt time. Quote timestamps are stored separately
+and do not substitute for equity/contract last-trade times in order checks.
+Streaming requests contain only symbol, exchange and segment, not display metadata.
+Index catalogue identifiers replace colons with hyphens while retaining Kite's
+original quote/subscription identity, so BSE ratio indices do not block SENSEX.
 
 The trend-rule CASH decision shows **WAIT** when entry timing is not cleared even if
 the underlying rule signal is BUY/SELL; the original signal remains labeled
@@ -1277,6 +1365,19 @@ and may now identify EQ stocks as well as IDX indices. Futures retain the existi
 **Find stock / index options near spot** opens an absolute-positioned, scrollable overlay
 below its button without moving the selected-contract field. Click outside,
 move focus outside the guide, or press Escape to dismiss it.
+
+Each nearby strike card shows its own premium-based technical verdict below
+ITM/ATM/OTM, followed by bullish and bearish indicator percentages. The guide
+loads each exact contract's FNO quote and 15m candles sequentially through the
+analysis API, then applies the same MIS technical rules used by the main analysis,
+including option VWAP. Underlying index percentages are never copied to cards.
+Neutral/unavailable indicator shares remain visible; loading and failed requests
+are explicit, with no underlying-data fallback. Equal percentages across contracts
+can still occur when their indicator votes agree; these are not win odds.
+Stale or insufficient data shows WAIT; bearish option verdicts show EXIT / AVOID,
+never permission to write options. Refresh reloads the card snapshots; changes
+of underlying, expiry, side or strike discard pending results. Rate limits stop
+the remaining requests until a manual refresh.
 
 Underlying guidance requires agreement from EMA20/50 ordering, RSI, MACD and
 SuperTrend using at least 50 complete regular-session 15m candles. Index

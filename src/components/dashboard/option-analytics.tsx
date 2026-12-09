@@ -129,6 +129,21 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired, pape
     { name: "Vega", value: analytics.vega, note: "Rs premium change per +1 percentage point IV." },
     { name: "Rho", value: analytics.rho, note: "Rs premium change per +1 percentage point interest rate." },
   ] : [];
+  const daysToExpiry = (Date.parse(`${instrument.expiry}T15:30:00+05:30`) - now) / 86400_000;
+  const priorityMetrics = [
+    { label: "Time to expiry", value: Number.isFinite(daysToExpiry) ? daysToExpiry > 0 ? `${decimal(daysToExpiry)} days` : "Expired" : "--",
+      note: `${instrument.expiry} at 15:30 IST. Calendar time; review before entry.` },
+    { label: "Theta / calendar day", value: analytics ? precise(analytics.theta) : "--",
+      note: "Premium change per day at unchanged spot and IV. Time decay can erode a bought option." },
+    { label: "Model IV", value: analytics ? `${decimal(analytics.ivPercent)}%` : "--",
+      note: iv.trim() ? "Your IV override, not broker IV. No universal ideal IV." : "Inferred from option and spot prices; not broker IV. No universal ideal IV." },
+    { label: "Vega / 1pp IV", value: analytics ? precise(analytics.vega) : "--",
+      note: "Premium change per +1 percentage point IV; falling IV can offset a favorable spot move." },
+    { label: "Delta", value: analytics ? precise(analytics.delta) : "--",
+      note: "Premium change per +Rs1 spot. Long CE is positive; long PE is negative. Not profit odds." },
+    { label: "Gamma", value: analytics ? precise(analytics.gamma) : "--",
+      note: "Delta change per +Rs1 spot; captures changing spot sensitivity, not a trade signal." },
+  ];
   const ProbabilityContainer = paper ? "details" : "div";
   const SignalContainer = paper ? "details" : "div";
   const PlanContainer = paper ? "details" : "div";
@@ -195,6 +210,22 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired, pape
     </section>}
     <ModelContainer className={paper ? "mt-2 text-xs" : "contents"}>
     {paper && <summary className="cursor-pointer">Probability, Greeks &amp; model</summary>}
+    {!paper && <section className="mt-3 rounded-xl border border-line p-3" aria-label="Priority option-risk metrics">
+      <Subheading className="text-sm font-semibold">Priority option-risk metrics</Subheading>
+      <p className="mt-1 text-[11px] text-muted">Review expiry and decay, then IV sensitivity and spot exposure. Display order is not a signal weighting. All values are for a long option, per unit, using the model assumptions below.</p>
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {priorityMetrics.map((metric, index) => <article key={metric.label} className="min-w-0 rounded-lg border border-line bg-inset p-2">
+          <p className="text-[10px] font-semibold text-accent">Priority {index + 1}</p>
+          <h4 className="mt-1 text-[11px] text-muted">{metric.label}</h4>
+          <p className="mt-1 break-words font-mono text-base font-semibold">{metric.value}</p>
+          <p className="mt-1 text-[10px] text-muted">{metric.note}</p>
+        </article>)}
+      </div>
+      {!analytics && <p role="status" className="mt-2 text-xs text-warning">Model metrics unavailable: {current?.error ?? unavailable ?? "Waiting for verified prices."} Expiry is from the listed contract, not a price estimate.</p>}
+      {Number.isFinite(daysToExpiry) && daysToExpiry > 0 && daysToExpiry <= 1 &&
+        <p className="mt-2 text-[11px] text-warning">Less than one calendar day to expiry. Review time decay, changing delta and exit liquidity; a stop does not guarantee its fill price.</p>}
+      <p className="mt-2 text-[11px] text-muted">IV and Greeks are estimates, not broker values or BUY/SELL instructions. Rho and the full scenario checks remain in the detailed model below.</p>
+    </section>}
     <ProbabilityContainer className={paper ? "mt-2 text-xs" : "contents"}>
     {paper && <summary className="cursor-pointer">Expiry profit probability</summary>}
     <section className="mt-3 rounded-xl border border-line p-3" aria-label="Expiry profit probability">

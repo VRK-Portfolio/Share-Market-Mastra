@@ -8,6 +8,9 @@ export type TerminalUser = { _id: ObjectId; name: string; email: string; passwor
 const dummyHash = "$2b$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW";
 
 export const terminalUsers = {
+  async findByEmail(email: string) {
+    return (await paperDatabase()).collection<TerminalUser>("users").findOne({ email }, { maxTimeMS: 8000 });
+  },
   async findById(id: string) {
     if (!/^[a-f0-9]{24}$/.test(id)) return null;
     return (await paperDatabase()).collection<TerminalUser>("users").findOne({ _id: new ObjectId(id) }, { maxTimeMS: 8000 });

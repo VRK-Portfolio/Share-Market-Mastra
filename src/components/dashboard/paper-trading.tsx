@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { freshPaperPrice, paperPositionMark, paperProductSummary, paperQuoteError, positionKey } from "../../lib/market/paper-trading";
 import type { PaperQuote } from "../../lib/market/paper-trading";
 import { activePaperOrder } from "../../lib/market/paper-order-schemas";
-import { nextPaperProcessing } from "../../lib/market/paper-orders";
+import { nextPaperProcessing, paperProcessingAttemptKey } from "../../lib/market/paper-orders";
 import { paperExitSuggestion, paperRiskReport } from "../../lib/market/paper-risk";
 import { usePaperTrading } from "./use-paper-trading";
 import { usePaperPrices } from "./use-paper-prices";
@@ -121,8 +121,7 @@ export function PaperTrading({ connected, onSessionExpired, segment = "CASH", wo
     if (!connected || !automation || !automationOwner || !automationLock.current || paused || !account || !paper.canTrade || paper.busy || now === null) return;
     const instruction = nextPaperProcessing(account, live.prices, now);
     if (!instruction) return;
-    const attempt = JSON.stringify([instruction, account.orders.filter(activePaperOrder).map((item) => [item.id, item.status]),
-      account.positions.map((item) => [positionKey(item), item.quantity, item.openedAt])]);
+    const attempt = paperProcessingAttemptKey(account, instruction, live.prices);
     if (lastAttempt.current === attempt) return;
     const timer = setTimeout(() => {
       lastAttempt.current = attempt;

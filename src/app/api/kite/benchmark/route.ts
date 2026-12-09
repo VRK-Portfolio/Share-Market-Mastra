@@ -38,6 +38,7 @@ export async function GET(request: Request) {
     const snapshot = benchmarkSnapshotSchema.parse({
       symbol, exchange, name: index.name, price: quote.price, previousClose: quote.previousClose,
       lastTradeTime: quote.lastTradeTime, fetchedAt: receivedAt,
+      quoteTime: quote.quoteTime,
     });
     return Response.json(snapshot, { headers: sessionResponseHeaders });
   } catch (error) {

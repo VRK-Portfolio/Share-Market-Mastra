@@ -10,10 +10,13 @@ import { hashTerminalPassword, verifyTerminalPassword } from "../src/lib/auth/pa
 import { terminalAuthStore, terminalCookieName, terminalSession } from "../src/lib/auth/session.ts";
 import { closePaperDatabase } from "../src/lib/paper/database.ts";
 import { proxy } from "../src/proxy.ts";
-import { isSameOrigin } from "../src/lib/broker/session.ts";
+import { isSameOrigin, sessionToken } from "../src/lib/broker/session.ts";
 import { terminalUsers } from "../src/lib/auth/users.ts";
+import { POST as beginKite } from "../src/app/api/kite/session/route.ts";
+import { GET as kiteCallback } from "../src/app/api/kite/session/callback/route.ts";
 
-const names = ["TERMINAL_ADMIN_USERNAME", "TERMINAL_ADMIN_PASSWORD_HASH", "TERMINAL_SESSION_SECRET", "MONGODB_URI", "MONGODB_DB", "NODE_ENV"];
+const names = ["TERMINAL_ADMIN_USERNAME", "TERMINAL_ADMIN_PASSWORD_HASH", "TERMINAL_SESSION_SECRET", "MONGODB_URI", "MONGODB_DB", "NODE_ENV",
+  "TERMINAL_LOGIN_MODE", "TERMINAL_KITE_USER_ID", "TERMINAL_KITE_USER_EMAIL", "KITE_API_KEY", "KITE_API_SECRET", "KITE_SESSION_SECRET", "KITE_REDIRECT_URI"];
 const original = Object.fromEntries(names.map((name) => [name, process.env[name]]));
 const email = "private-test-admin@example.com";
 const userId = new ObjectId();
@@ -28,6 +31,9 @@ beforeEach(async (t) => {
   t.mock.method(console, "error", () => {});
   delete process.env.TERMINAL_ADMIN_USERNAME;
   delete process.env.TERMINAL_ADMIN_PASSWORD_HASH;
+  delete process.env.TERMINAL_LOGIN_MODE;
+  delete process.env.TERMINAL_KITE_USER_ID;
+  delete process.env.TERMINAL_KITE_USER_EMAIL;
   records.set(`users:${userId}`, { _id: userId, email, name: "Test trader", passwordHash: await hashTerminalPassword(password) });
   process.env.TERMINAL_SESSION_SECRET = randomBytes(48).toString("hex");
   process.env.MONGODB_URI = "mongodb://127.0.0.1:27017";
@@ -84,6 +90,104 @@ async function signIn() {
   assert.equal(response.status, 200);
   return response.headers.getSetCookie().find((cookie) => cookie.startsWith(`${terminalCookieName}=`)).split(";")[0];
 }
+
+function kiteOnly() {
+  process.env.TERMINAL_LOGIN_MODE = "kite";
+  process.env.TERMINAL_KITE_USER_ID = "AB1234";
+  process.env.TERMINAL_KITE_USER_EMAIL = email;
+  process.env.KITE_API_KEY = "test-key";
+  process.env.KITE_API_SECRET = "test-secret";
+  process.env.KITE_SESSION_SECRET = randomBytes(32).toString("hex");
+  process.env.KITE_REDIRECT_URI = "https://terminal.example/api/kite/session/callback";
+}
+async function kiteLoginRequest() {
+  const response = await beginKite(request("/api/kite/session", {}, undefined, { origin: "https://terminal.example" }));
+  assert.equal(response.status, 200);
+  const url = new URL((await response.json()).url);
+  const state = new URLSearchParams(url.searchParams.get("redirect_params")).get("state");
+  const cookie = response.headers.getSetCookie()[0].split(";")[0];
+  return new Request(`https://terminal.example/api/kite/session/callback?status=success&request_token=test-token&state=${state}`, { headers: { cookie } });
+}
+
+test("Kite-only sign-in creates both sessions for the approved account without a terminal password and supports revocation", async (t) => {
+  kiteOnly();
+  const callbackRequest = await kiteLoginRequest();
+  t.mock.method(globalThis, "fetch", async () => Response.json({ status: "success", data: { access_token: "approved-token", user_id: "AB1234" } }));
+  const response = await kiteCallback(callbackRequest);
+  assert.equal(response.headers.get("location"), "https://terminal.example/");
+  const cookies = response.headers.getSetCookie();
+  const cookie = cookies.find(value => value.startsWith("terminal-session=")).split(";")[0];
+  const brokerCookie = cookies.find(value => value.startsWith("kite-session=")).split(";")[0];
+  assert.equal(sessionToken(request("/", undefined, brokerCookie)), "approved-token");
+  assert.ok(await terminalSession(request("/", undefined, cookie)));
+  assert.equal((await proxy(new NextRequest("https://terminal.example/", { headers: { cookie } }))).headers.get("x-middleware-next"), "1");
+  const signedOut = await logout(request("/api/auth/logout", {}, cookie));
+  assert.equal(signedOut.status, 200);
+  assert.ok(signedOut.headers.getSetCookie().some(value => value.startsWith("kite-oauth=") && value.includes("Max-Age=0")));
+  assert.equal(await terminalSession(request("/", undefined, cookie)), null);
+});
+
+test("Kite-only mode exposes only login start, rejects password login and still protects data APIs", async () => {
+  kiteOnly();
+  assert.equal((await login(request("/api/auth/login", { email, password }))).status, 403);
+  assert.equal((await proxy(new NextRequest("https://terminal.example/api/kite/session", { method: "POST" }))).headers.get("x-middleware-next"), "1");
+  for (const [path, method] of [["/api/kite/session", "DELETE"], ["/api/kite/orders", "POST"], ["/api/auth/session", "GET"]]) {
+    assert.equal((await proxy(new NextRequest(`https://terminal.example${path}`, { method }))).status, 401);
+  }
+  assert.equal((await beginKite(request("/api/kite/session", {}, undefined, { origin: "https://other.example" }))).status, 403);
+});
+
+test("unapproved Kite accounts and missing mapped users never receive either session", async (t) => {
+  kiteOnly();
+  let brokerUser = "OTHER1";
+  t.mock.method(globalThis, "fetch", async () => Response.json({ status: "success", data: { access_token: "private-token", user_id: brokerUser } }));
+  for (const missingUser of [false, true]) {
+    if (missingUser) { brokerUser = "AB1234"; records.delete(`users:${userId}`); }
+    const response = await kiteCallback(await kiteLoginRequest());
+    assert.equal(response.headers.get("location"), "https://terminal.example/login?kite_error=connection-failed");
+    assert.ok(!response.headers.getSetCookie().some(value => /^(terminal-session|kite-session)=/.test(value)));
+    assert.ok(![...records.keys()].some(key => key.startsWith("terminal_sessions:")));
+  }
+});
+
+test("Kite-only login fails closed on invalid configuration and invalid OAuth state", async (t) => {
+  kiteOnly();
+  const callbackRequest = await kiteLoginRequest();
+  const upstream = t.mock.method(globalThis, "fetch", () => { throw new Error("Must not exchange"); });
+  const mismatched = new URL(callbackRequest.url);
+  mismatched.searchParams.set("state", "b".repeat(64));
+  for (const invalid of [
+    new Request(callbackRequest.url),
+    new Request(mismatched, { headers: callbackRequest.headers }),
+  ]) {
+    const response = await kiteCallback(invalid);
+    assert.match(response.headers.get("location"), /\/login\?kite_error/);
+    assert.ok(!response.headers.getSetCookie().some(value => value.startsWith("terminal-session=")));
+  }
+  assert.equal(upstream.mock.callCount(), 0);
+  delete process.env.TERMINAL_KITE_USER_ID;
+  assert.equal((await beginKite(request("/api/kite/session", {}))).status, 503);
+  assert.equal((await proxy(new NextRequest("https://terminal.example/api/kite/session", { method: "POST" }))).status, 503);
+  process.env.TERMINAL_LOGIN_MODE = "invalid";
+  assert.equal((await beginKite(request("/api/kite/session", {}))).status, 503);
+});
+
+test("switching login modes or approved Kite account invalidates terminal sessions", async (t) => {
+  const passwordCookie = await signIn();
+  kiteOnly();
+  assert.equal(await terminalSession(request("/", undefined, passwordCookie)), null);
+  t.mock.method(globalThis, "fetch", async () => Response.json({ status: "success", data: { access_token: "approved-token", user_id: "AB1234" } }));
+  const response = await kiteCallback(await kiteLoginRequest());
+  const cookie = response.headers.getSetCookie().find(value => value.startsWith("terminal-session=")).split(";")[0];
+  assert.ok(await terminalSession(request("/", undefined, cookie)));
+  process.env.TERMINAL_KITE_USER_ID = "CD5678";
+  assert.equal(await terminalSession(request("/", undefined, cookie)), null);
+  process.env.TERMINAL_KITE_USER_ID = "AB1234";
+  process.env.TERMINAL_KITE_USER_EMAIL = "different@example.com";
+  assert.equal(await terminalSession(request("/", undefined, cookie)), null);
+  process.env.TERMINAL_LOGIN_MODE = "password";
+  assert.equal(await terminalSession(request("/", undefined, cookie)), null);
+});
 
 test("login verifies MongoDB bcrypt credentials without environment administrator settings and stores only a session-token hash", async () => {
   const response = await login(request("/api/auth/login", { email: ` ${email.toUpperCase()} `, password }));

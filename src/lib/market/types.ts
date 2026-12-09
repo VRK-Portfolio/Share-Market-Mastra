@@ -23,6 +23,7 @@ export interface Quote {
   previousClose: number;
   volume: number | null;
   lastTradeTime: number | null;
+  quoteTime?: number | null;
   openInterest?: number | null;
   oiDayChange?: number | null;
   impliedVolatility?: number | null;

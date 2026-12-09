@@ -4,8 +4,13 @@ import { useEffect, useId, useState } from "react";
 import { fnoGuideSchema, optionIndexListSchema } from "../../lib/broker/fno-guide-schemas";
 import type { FnoGuide } from "../../lib/broker/fno-guide-schemas";
 import type { FnoInstrument } from "../../lib/broker/instrument-schemas";
+import { loadOptionContractAnalysis, OptionContractAnalysisError } from "../../lib/broker/option-contract-analysis";
 import { optionSideGuidance, optionStrikeMoneyness } from "../../lib/market/option-guide";
-import { money } from "./format";
+import { calculateTechnicalVerdict } from "../../lib/market/technical-verdict";
+import type { MarketAnalysis } from "../../lib/market/types";
+import { decimal, money } from "./format";
+
+type ContractAnalysis = { data: MarketAnalysis; error?: never } | { error: string; data?: never };
 
 export function IndexOptionGuide({ exchange, selected, onSelect, onSessionExpired }: {
   exchange: "NSE" | "BSE"; selected: FnoInstrument | null;
@@ -22,6 +27,7 @@ export function IndexOptionGuide({ exchange, selected, onSelect, onSessionExpire
   const [listRevision, setListRevision] = useState(0);
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{ key: string; data?: FnoGuide; error?: string } | null>(null);
+  const [contractResults, setContractResults] = useState<{ key: string; entries: Record<string, ContractAnalysis> } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const key = JSON.stringify([exchange, filters, revision]);
   const current = result?.key === key ? result : null;
@@ -91,6 +97,42 @@ export function IndexOptionGuide({ exchange, selected, onSelect, onSessionExpire
     return () => controller.abort();
   }, [exchange, filters, validUnderlying, key, onSessionExpired]);
 
+  useEffect(() => {
+    if (!data) return;
+    const contracts = data.contracts;
+    const controller = new AbortController();
+    function store(symbol: string, result: ContractAnalysis) {
+      if (controller.signal.aborted) return;
+      setContractResults(previous => ({
+        key, entries: { ...(previous?.key === key ? previous.entries : {}), [symbol]: result },
+      }));
+    }
+    async function load() {
+      for (const [index, instrument] of contracts.entries()) {
+        if (controller.signal.aborted) return;
+        try {
+          const analysis = await loadOptionContractAnalysis(instrument, controller.signal);
+          store(instrument.brokerSymbol, { data: analysis });
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          if (error instanceof OptionContractAnalysisError && error.status === 401) {
+            controller.abort();
+            onSessionExpired();
+            return;
+          }
+          const message = error instanceof Error ? error.message : "Unable to load this option's premium analysis.";
+          store(instrument.brokerSymbol, { error: message });
+          if (error instanceof OptionContractAnalysisError && error.status === 429) {
+            for (const remaining of contracts.slice(index + 1)) store(remaining.brokerSymbol, { error: message });
+            return;
+          }
+        }
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [data, key, onSessionExpired]);
+
   function change(update: Partial<typeof filters>) {
     setFilters(previous => ({ ...previous, ...update }));
     onSelect(null);
@@ -152,15 +194,29 @@ export function IndexOptionGuide({ exchange, selected, onSelect, onSessionExpire
             const nearest = strike === data.nearestStrike;
             const distance = strike - data.spot.price;
             const moneyness = optionStrikeMoneyness(data.type, strike, data.spot.price);
+            const analysis = contractResults?.key === key ? contractResults.entries[instrument.brokerSymbol] : undefined;
+            const verdict = analysis?.data ? calculateTechnicalVerdict(analysis.data, "MIS", now) : null;
+            const balance = verdict?.directionalBalance;
+            const action = verdict ? !verdict.dataReady ? "WAIT" : verdict.exitOnly ? "EXIT / AVOID" : verdict.decision : null;
             return <button type="button" key={instrument.brokerSymbol} aria-pressed={selected?.brokerSymbol === instrument.brokerSymbol}
               className={`min-w-0 rounded-lg border p-2 text-left ${nearest ? "border-accent bg-accent/10" : "border-line bg-panel"} aria-pressed:ring-2 aria-pressed:ring-accent`}
               onClick={() => onSelect(instrument)}>
               <span className="block font-semibold text-foreground">{money(strike)} {data.type}</span>
               <span className="mt-1 block text-muted">{nearest ? "Nearest · " : ""}{moneyness} · {distance > 0 ? "+" : ""}{Number(distance.toFixed(2))} pts</span>
+              <span className={`mt-2 block font-semibold ${action === "BUY" ? "text-positive" : action === "EXIT / AVOID" ? "text-negative" : "text-warning"}`}>Verdict: {action ?? (analysis?.error ? "Unavailable" : "Loading premium...")}</span>
+              {balance && <span className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-[11px]">
+                <span className="text-positive">Bullish {decimal(balance.bullishPercent)}%</span>
+                <span className="text-negative">Bearish {decimal(balance.bearishPercent)}%</span>
+                {balance.neutralPercent > 0 && <span className="text-muted">Neutral {decimal(balance.neutralPercent)}%</span>}
+                {balance.unavailablePercent > 0 && <span className="text-warning">Unavailable {decimal(balance.unavailablePercent)}%</span>}
+              </span>}
+              {verdict && !verdict.dataReady && <span className="mt-1 block text-[11px] text-warning">{verdict.reasons[0] ?? verdict.summary}</span>}
+              {analysis?.error && <span role="alert" className="mt-1 block break-words text-[11px] text-negative">{analysis.error} Use Refresh to retry.</span>}
               <span className="mt-1 block text-[11px] text-muted">Lot {instrument.lotSize}{selected?.brokerSymbol === instrument.brokerSymbol ? " · Selected" : ""}</span>
             </button>;
           })}
         </div>
+        <p className="mt-2 text-[11px] text-muted">Each card uses that exact option contract&apos;s premium and 15m MIS indicators, including VWAP. Percentages are indicator agreement, not win odds; different contracts can still have equal percentages. Refresh to reload snapshots. EXIT / AVOID is not option writing.</p>
         <div role="status" className="mt-3 rounded-lg border border-line bg-panel p-3">
           <p className={`font-semibold ${guidance.action === "WAIT" ? "text-muted" : "text-accent"}`}>{guidance.action} · {data.type}{guidance.preferred ? ` · preferred side ${guidance.preferred}` : ""}</p>
           <p className="mt-1 text-muted">{guidance.reason}</p>

@@ -105,7 +105,8 @@ export async function subscribeKiteFeed(selections: FeedSelection[], signal: Abo
   };
   signal.addEventListener("abort", cleanup, { once: true });
   try {
-    const response = await fetch(`/api/kite/stream?${new URLSearchParams({ instruments: JSON.stringify(selections) })}`,
+    const identities = selections.map(({ symbol, exchange, segment }) => ({ symbol, exchange, segment }));
+    const response = await fetch(`/api/kite/stream?${new URLSearchParams({ instruments: JSON.stringify(identities) })}`,
       { cache: "no-store", signal });
     if (signal.aborted) return;
     if (!response.ok) {

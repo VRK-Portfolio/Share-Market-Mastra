@@ -19,7 +19,7 @@ export function normalizeKiteCatalog(csv: string): Record<string, string>[] {
       const derivative = row.exchange === "NFO" || row.exchange === "BFO";
       const exchange = row.exchange === "NFO" ? "NSE" : row.exchange === "BFO" ? "BSE" : row.exchange;
       const index = row.segment === "INDICES";
-      const symbol = index ? aliases[row.tradingsymbol] ?? row.tradingsymbol.replace(/\s+/g, "") : row.tradingsymbol;
+      const symbol = index ? aliases[row.tradingsymbol] ?? row.tradingsymbol.replace(/\s+/g, "").replace(/:/g, "-") : row.tradingsymbol;
       return {
         exchange, segment: derivative ? "FNO" : "CASH", trading_symbol: symbol,
         broker_symbol: `${exchange}-${symbol}`, underlying_symbol: derivative ? row.name : "",

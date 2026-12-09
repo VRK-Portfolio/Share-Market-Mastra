@@ -10,6 +10,8 @@ import { POST as recommend } from "../src/app/api/kite/recommendation/route.ts";
 import { brokerFnoCandleHistorySchema, brokerFnoQuoteSchema } from "../src/lib/broker/market-schemas.ts";
 import { recommendationForMode } from "../src/lib/market/recommendation.ts";
 import { calculateIndicators } from "../src/lib/market/indicators.ts";
+import { calculateTechnicalVerdict } from "../src/lib/market/technical-verdict.ts";
+import { loadOptionContractAnalysis, OptionContractAnalysisError } from "../src/lib/broker/option-contract-analysis.ts";
 import { sessionCookie } from "../src/lib/broker/session.ts";
 import { historicalRequests } from "../src/lib/broker/historical-requests.ts";
 import { stockAnalysisAgent } from "../src/mastra/agents/stock-analysis-agent.ts";
@@ -177,6 +179,77 @@ test("index guidance confirms CE or PE with closed price evidence, not option ty
     assert.equal(optionIndexTrend({ ...analysis, candles: analysis.candles.slice(-49) }, now).bias, "NEUTRAL");
     assert.equal(optionIndexTrend({ ...analysis, omittedCandles: 1 }, now).bias, "NEUTRAL");
     assert.equal(optionIndexTrend({ ...analysis, fetchedAt: undefined }, now).bias, "NEUTRAL");
+  }
+});
+
+function premiumAnalysis(instrument, bearish = false) {
+  const analysis = indexAnalysis(bearish);
+  const candles = analysis.candles.map(candle => ({ ...candle, volume: 100 }));
+  return { ...analysis, segment: "FNO", symbol: instrument.tradingSymbol, exchange: instrument.exchange, instrument,
+    quote: { ...analysis.quote, price: analysis.quote.price + (bearish ? -1 : 1), volume: 1000 },
+    candles, technical: calculateIndicators(candles) };
+}
+
+test("nearby contracts request their own premiums and produce independent verdicts for the same underlying", async t => {
+  const first = parseInstrumentFixture(csv)[1];
+  const second = { ...first, tradingSymbol: first.tradingSymbol.replace("25000", "25050"),
+    brokerSymbol: first.brokerSymbol.replace("25000", "25050"), strikePrice: 25050 };
+  const snapshots = [premiumAnalysis(first), premiumAnalysis(second, true)];
+  const requests = [];
+  const controller = new AbortController();
+  t.mock.method(globalThis, "fetch", async (input, options) => {
+    const url = new URL(input, "http://localhost");
+    requests.push(url);
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.signal, controller.signal);
+    return Response.json(snapshots.find(snapshot => snapshot.symbol === url.searchParams.get("symbol")));
+  });
+  const analyses = await Promise.all([first, second].map(instrument => loadOptionContractAnalysis(instrument, controller.signal)));
+  assert.deepEqual(requests.map(url => [url.pathname, url.searchParams.get("symbol"), url.searchParams.get("segment"),
+    url.searchParams.get("interval")]), [first, second].map(instrument => ["/api/kite/analysis", instrument.tradingSymbol, "FNO", "15minute"]));
+  const [bullish, bearish] = analyses.map(analysis => calculateTechnicalVerdict(analysis, "MIS", Date.parse(analysis.fetchedAt)));
+  assert.equal(bullish.decision, "BUY", bullish.reasons.join("; "));
+  assert.equal(bearish.decision, "SELL", bearish.reasons.join("; "));
+  assert.equal(bearish.exitOnly, true);
+  assert.equal(bullish.directionalBalance.bullishPercent, 100);
+  assert.equal(bullish.directionalBalance.bearishPercent, 0);
+  assert.equal(bearish.directionalBalance.bullishPercent, 0);
+  assert.equal(bearish.directionalBalance.bearishPercent, 100);
+  assert.equal(calculateTechnicalVerdict(analyses[0], "MIS", Date.parse(analyses[0].fetchedAt) + 60_001).dataReady, false);
+});
+
+test("contract premium loading rejects another strike, expiry, exchange, side or underlying instead of reusing its percentages", async t => {
+  const instrument = parseInstrumentFixture(csv)[1];
+  const snapshot = premiumAnalysis(instrument);
+  let response = snapshot;
+  t.mock.method(globalThis, "fetch", async () => Response.json(response));
+  for (const changes of [
+    { brokerSymbol: "OTHER" }, { strikePrice: 25050 }, { expiry: "2099-12-01" },
+    { instrumentType: "PE" }, { underlying: "BANKNIFTY" },
+  ]) {
+    response = { ...snapshot, instrument: { ...instrument, ...changes } };
+    await assert.rejects(loadOptionContractAnalysis(instrument, new AbortController().signal), /exact option contract/);
+  }
+  for (const changes of [
+    { exchange: "BSE", instrument: { ...instrument, exchange: "BSE" } },
+    { symbol: "OTHER", instrument: { ...instrument, tradingSymbol: "OTHER" } },
+    { interval: "1day" },
+    { segment: "CASH", instrument: undefined },
+  ]) {
+    response = { ...snapshot, ...changes };
+    await assert.rejects(loadOptionContractAnalysis(instrument, new AbortController().signal), /exact option contract/);
+  }
+});
+
+test("contract premium failures preserve authentication and throttling status without falling back to underlying data", async t => {
+  const instrument = parseInstrumentFixture(csv)[1];
+  let status = 401;
+  t.mock.method(globalThis, "fetch", async () => status === 401
+    ? new Response("Session expired", { status })
+    : Response.json({ error: "Contract data unavailable" }, { status }));
+  for (status of [401, 429, 502]) {
+    await assert.rejects(loadOptionContractAnalysis(instrument, new AbortController().signal),
+      error => error instanceof OptionContractAnalysisError && error.status === status);
   }
 });
 

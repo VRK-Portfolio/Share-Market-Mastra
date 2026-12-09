@@ -31,6 +31,7 @@ const quoteResponseSchema = z.object({
     ohlc: ohlcSchema,
     volume: price.nullish(),
     last_trade_time: price.int().max(8_640_000_000_000_000).nullish(),
+    quote_time: price.int().max(8_640_000_000_000_000 - 330 * 60_000).nullish(),
     depth: marketDepthSchema.nullish(),
   }),
 });
@@ -45,6 +46,7 @@ function normalizeQuote(payload: z.infer<typeof quoteResponseSchema>["payload"])
   previousClose: payload.ohlc.close,
   volume: payload.volume ?? null,
   lastTradeTime: payload.last_trade_time ?? null,
+  quoteTime: payload.quote_time ?? null,
   ...(payload.depth ? { depth: payload.depth } : {}),
   };
 }
@@ -128,6 +130,7 @@ export const marketAnalysisSchema = z.object({
     price, change: number.nullable(), changePercent: number.nullable(),
     open: price, high: price, low: price, previousClose: price,
     volume: price.nullable(), lastTradeTime: price.nullable(),
+    quoteTime: price.nullish(),
     openInterest: price.nullish(), oiDayChange: number.nullish(), impliedVolatility: price.nullish(),
     depth: marketDepthSchema.optional(), depthFetchedAt: z.iso.datetime().optional(),
   }),
