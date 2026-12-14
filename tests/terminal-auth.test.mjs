@@ -131,7 +131,7 @@ test("Kite-only mode exposes only login start, rejects password login and still 
   kiteOnly();
   assert.equal((await login(request("/api/auth/login", { email, password }))).status, 403);
   assert.equal((await proxy(new NextRequest("https://terminal.example/api/kite/session", { method: "POST" }))).headers.get("x-middleware-next"), "1");
-  for (const [path, method] of [["/api/kite/session", "DELETE"], ["/api/kite/orders", "POST"], ["/api/auth/session", "GET"]]) {
+  for (const [path, method] of [["/api/kite/session", "DELETE"], ["/api/kite/paper", "POST"], ["/api/auth/session", "GET"]]) {
     assert.equal((await proxy(new NextRequest(`https://terminal.example${path}`, { method }))).status, 401);
   }
   assert.equal((await beginKite(request("/api/kite/session", {}, undefined, { origin: "https://other.example" }))).status, 403);
@@ -281,7 +281,7 @@ test("proxy redirects page requests and denies all data APIs until administrator
   assert.equal(redirect.status, 307);
   assert.equal(redirect.headers.get("location"), "https://terminal.example/login");
   for (const path of [
-    "/api/kite/session", "/api/kite/analysis", "/api/kite/orders", "/api/kite/paper",
+    "/api/kite/session", "/api/kite/analysis", "/api/kite/funds", "/api/kite/paper",
     "/api/kite/sentiment", "/api/kite/stream", "/api/auth/session",
   ]) {
     const response = await proxy(new NextRequest(`https://terminal.example${path}`));

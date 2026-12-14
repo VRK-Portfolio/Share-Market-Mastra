@@ -1,5 +1,7 @@
 "use client";
 
+import { Button, Input } from "../ui/controls";
+
 import { useEffect, useId, useState } from "react";
 import { z } from "zod";
 import { fnoInstrumentSchema } from "../../lib/broker/instrument-schemas";
@@ -155,13 +157,13 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired, pape
         <p className="mt-1 text-[11px] text-muted">{instrument.instrumentType} · long option · {mode}</p>
       </div>}
       {paper && <Heading id={titleId} className="text-[11px] text-muted">Option verdict</Heading>}
-      <button type="button" className="rounded-lg border border-line px-2 py-1 text-xs disabled:opacity-50" disabled={busy || !snapshotAt}
-        onClick={() => { setRevision(value => value + 1); live.reconnect(); }}>{busy ? "Loading..." : paper ? "Refresh" : "Refresh underlying"}</button>
+      <Button type="button" className="rounded-lg border border-line px-2 py-1 text-xs disabled:opacity-50" disabled={busy || !snapshotAt}
+        onClick={() => { setRevision(value => value + 1); live.reconnect(); }}>{busy ? "Loading..." : paper ? "Refresh" : "Refresh underlying"}</Button>
     </div>
     {!paper && <p className="mt-3 break-words text-xs">{snapshot?.underlying.tradingSymbol ?? instrument.underlying} spot {money(spot)}
       <span className="text-muted"> · {asOf(spotTime)} IST · Premium {money(data?.quote.price)}</span></p>}
     {current?.error && <p role="alert" className="mt-2 break-words text-xs text-negative">Underlying snapshot: {current.error}</p>}
-    {live.error && <div role="alert" className="mt-2 text-xs text-warning">{live.error} <button type="button" className="underline" onClick={live.reconnect}>Reconnect underlying</button></div>}
+    {live.error && <div role="alert" className="mt-2 text-xs text-warning">{live.error} <Button type="button" className="underline" onClick={live.reconnect}>Reconnect underlying</Button></div>}
     {data && verdict && <section className="mt-3 rounded-xl border border-line p-3" aria-label="Option-aware verdict">
       <div className="grid grid-cols-2 gap-3">
         <div>{!paper && <p className="text-[11px] text-muted">Option-aware · {mode}</p>}
@@ -252,11 +254,11 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired, pape
     </ProbabilityContainer>
     <details className="workspace-details mt-3"><summary>Model inputs, Greeks &amp; scenarios</summary>
     <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-      <label className="min-w-0 text-[11px] text-muted">Annual rate (%)<input className={inputStyle} type="number" step="0.1" min="-20" max="50" value={rate} onChange={event => setRate(event.target.value)} /></label>
-      <label className="min-w-0 text-[11px] text-muted">Dividend yield (%)<input className={inputStyle} type="number" step="0.1" min="0" max="50" value={dividend} onChange={event => setDividend(event.target.value)} /></label>
-      <label className="min-w-0 text-[11px] text-muted">IV override (%)<input className={inputStyle} type="number" step="0.1" min="0.01" max="500" placeholder="Auto from prices" value={iv} onChange={event => setIv(event.target.value)} /></label>
-      <label className="min-w-0 text-[11px] text-muted">Entry premium / unit<input className={inputStyle} type="number" step="any" min="0" placeholder={data ? decimal(data.quote.price) : "Auto LTP"} value={entry} onChange={event => setEntry(event.target.value)} /></label>
-      <label className="min-w-0 text-[11px] text-muted">Hypothetical lots<input className={inputStyle} type="number" step="1" min="1" max="100000" value={lots} onChange={event => setLots(event.target.value)} /></label>
+      <label className="min-w-0 text-[11px] text-muted">Annual rate (%)<Input className={inputStyle} type="number" step="0.1" min="-20" max="50" value={rate} onChange={event => setRate(event.target.value)} /></label>
+      <label className="min-w-0 text-[11px] text-muted">Dividend yield (%)<Input className={inputStyle} type="number" step="0.1" min="0" max="50" value={dividend} onChange={event => setDividend(event.target.value)} /></label>
+      <label className="min-w-0 text-[11px] text-muted">IV override (%)<Input className={inputStyle} type="number" step="0.1" min="0.01" max="500" placeholder="Auto from prices" value={iv} onChange={event => setIv(event.target.value)} /></label>
+      <label className="min-w-0 text-[11px] text-muted">Entry premium / unit<Input className={inputStyle} type="number" step="any" min="0" placeholder={data ? decimal(data.quote.price) : "Auto LTP"} value={entry} onChange={event => setEntry(event.target.value)} /></label>
+      <label className="min-w-0 text-[11px] text-muted">Hypothetical lots<Input className={inputStyle} type="number" step="1" min="1" max="100000" value={lots} onChange={event => setLots(event.target.value)} /></label>
     </div>
     <p className="mt-2 text-[11px] text-muted">6% rate and 0% dividend are illustrative defaults, not current RBI/broker data. Edit to match your assumptions. Blank IV solves from prices; blank entry follows current premium. Lots here do not change the paper ticket.</p>
     {unavailable && <p role="status" className="mt-3 rounded-lg border border-warning/25 p-3 text-xs text-warning">Analytics unavailable: {unavailable}</p>}

@@ -1,5 +1,7 @@
 "use client";
 
+import { Button, SelectField, SelectItem } from "../ui/controls";
+
 import { useEffect, useId, useRef, useState } from "react";
 import type { infer as Infer, ZodType } from "zod";
 import { holdingsResponseSchema, positionsResponseSchema } from "../../lib/broker/portfolio-schemas";
@@ -218,7 +220,7 @@ function PortfolioResources({ segment, onSessionExpired }: { segment: string; on
   return <div className="space-y-5">
     <div className="text-[11px] text-muted">
       {pricing.error && <p role="alert" className="mt-2 break-words text-negative">{pricing.error}</p>}
-      <button type="button" className="mt-2 text-accent underline underline-offset-2" onClick={pricing.reconnect}>Reconnect portfolio prices</button>
+      <Button type="button" className="mt-2 text-accent underline underline-offset-2" onClick={pricing.reconnect}>Reconnect portfolio prices</Button>
     </div>
     <Holdings state={holdings} pricing={pricing} now={now} onSessionExpired={onSessionExpired} />
     <details className="workspace-details"><summary>Portfolio totals &amp; positions</summary>
@@ -243,17 +245,14 @@ export function KitePortfolio({ connected, onSessionExpired }: {
       <h2 id={titleId} className="mb-3 text-base font-semibold">Holdings &amp; verdicts</h2>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
         {connected && <div className="flex flex-wrap items-end gap-3">
-          <div>
-            <label htmlFor="position-segment" className="field-label mb-1">Positions segment</label>
-            <select id="position-segment" className="field h-9 text-xs" value={segment} onChange={(event) => setSegment(event.target.value)}>
-              <option value="">All segments</option>
-              <option value="CASH">CASH</option>
-              <option value="FNO">FNO</option>
-            </select>
-          </div>
-          <button type="button" className="secondary-button text-xs" onClick={() => setRevision((value) => value + 1)}>
+            <SelectField label="Positions segment" aria-label="Positions segment" triggerClassName="mt-2" value={segment} onChange={setSegment}>
+              <SelectItem id="" textValue="All segments">All segments</SelectItem>
+              <SelectItem id="CASH" textValue="CASH">CASH</SelectItem>
+              <SelectItem id="FNO" textValue="FNO">FNO</SelectItem>
+            </SelectField>
+          <Button type="button" className="secondary-button text-xs" onClick={() => setRevision((value) => value + 1)}>
             <Icon name="refresh" className="size-4" />Refresh portfolio
-          </button>
+          </Button>
         </div>}
       </div>
       {connected

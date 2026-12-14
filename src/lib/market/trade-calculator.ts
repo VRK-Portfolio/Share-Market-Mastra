@@ -193,7 +193,7 @@ export function calculateTradeCosts(plan: CalculatorPlan, rawInput: unknown, raw
   const warnings = [
     "Estimates assume one full executed order per leg; STT rounds to whole rupees per leg and other charges to paise. Actual client-day aggregation/contract-note rounding can differ.",
     "Legacy simulation brokerage, not Zerodha's tariff: equity lower of Rs20 or 0.1%, with minimum lower of Rs5 or 2.5% of value; F&O Rs20. Verify current broker charges before actual trading. NRI, UPI-mandate and MTF plans are not modeled.",
-    "DP defaults are before GST; confirm normal/small-debit charges for your account. CASH assumes single-share units; actual tradable lot/tick sizes must be verified in order review.",
+    "DP defaults are before GST; confirm normal/small-debit charges for your account. CASH assumes single-share units; verify tradable lot/tick sizes directly with the exchange or broker.",
     "Personal income/capital-gains tax, slippage, spreads, market impact, recurring API fees, interest, penalties, auto square-off, option exercise and physical settlement are excluded.",
     "Approximate break-even holds exit charges at the entry price; it is not an exact contract-note threshold.",
   ];

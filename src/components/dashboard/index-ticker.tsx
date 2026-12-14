@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "../ui/controls";
+
 import { useCallback, useEffect, useState } from "react";
 import { benchmarkSnapshotSchema } from "../../lib/broker/benchmark-schemas";
 import type { BenchmarkSnapshot } from "../../lib/broker/benchmark-schemas";
@@ -61,14 +63,14 @@ export function IndexTicker({ connected, onConnectionChange }: {
   }, [connected, expired, revision]);
 
   const failed = connected && (live.error || Object.values(results).some(result => result.error));
-  return <section aria-label="Market indices" className="max-w-full">
-    <div className="flex flex-wrap gap-2">
+  return <section aria-label="Market indices" className="min-w-0 flex-1">
+    <div className="flex gap-2 overflow-x-auto">
       {indices.map(index => {
         const result = connected ? results[index.symbol] : undefined;
         const quote = result?.snapshot ? indexTickerQuote(result.snapshot, live.prices[livePriceKey(index)], now) : null;
         const tone = quote?.direction === "Bullish" ? "text-positive" : quote?.direction === "Bearish" ? "text-negative" : "text-muted";
         const timestamp = quote?.quoteTime == null ? "" : new Date(quote.quoteTime).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
-        return <div key={index.symbol} aria-label={index.label} className="rounded-lg border border-line bg-inset px-2 py-1">
+        return <div key={index.symbol} aria-label={index.label} className="shrink-0 rounded-lg border border-line bg-background px-3 py-1.5">
           <div className="flex items-center justify-between gap-3 text-[10px]">
             <span className="font-semibold">{index.label}</span>
             <span className="text-muted" title={timestamp ? `Quote time: ${timestamp} IST` : undefined}>
@@ -85,7 +87,7 @@ export function IndexTicker({ connected, onConnectionChange }: {
     </div>
     {failed && <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px]">
       {live.error && <p role="status" className="max-w-sm text-warning">Index stream unavailable: {live.error} Snapshot refresh remains active.</p>}
-      <button type="button" className="text-accent underline" onClick={() => { live.reconnect(); setRevision(value => value + 1); }}>Retry index prices</button>
+      <Button type="button" className="text-accent underline" onClick={() => { live.reconnect(); setRevision(value => value + 1); }}>Retry index prices</Button>
     </div>}
     <p className="sr-only">Green or bullish means above the previous close; red or bearish means below it. Flat or stale prices are neutral. These are day changes, not technical trade signals.</p>
   </section>;

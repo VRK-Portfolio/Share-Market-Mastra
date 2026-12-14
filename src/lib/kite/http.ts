@@ -34,16 +34,15 @@ export function kiteApiError(response: Response, body: unknown, token: string) {
     response.status === 429 ? `Kite rate limit reached. ${message}` : message, safeType,
     response.status === 429 ? Number.isFinite(seconds) && seconds > 0 ? seconds : 60 : undefined);
 }
-export async function kiteJson(path: string | URL, token: string, signal: AbortSignal, form?: URLSearchParams): Promise<unknown> {
+export async function kiteJson(path: string | URL, token: string, signal: AbortSignal): Promise<unknown> {
   const url = new URL(path, "https://api.kite.trade");
   if (url.origin !== "https://api.kite.trade") throw new Error("Invalid Kite API origin.");
   const response = await fetch(url, {
-    method: form ? "POST" : "GET", headers: { ...kiteHeaders(token), ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}) },
-    ...(form ? { body: form.toString() } : {}), signal, cache: "no-store",
+    method: "GET", headers: kiteHeaders(token), signal, cache: "no-store",
   });
   let body: unknown;
   try { body = await response.json(); } catch {
-    throw new KiteError(response.status === 401 || response.status === 403 ? response.status : 502, "Kite returned an unreadable response. Check the broker before retrying an order.");
+    throw new KiteError(response.status === 401 || response.status === 403 ? response.status : 502, "Kite returned an unreadable response. Refresh the requested data.");
   }
   if (!response.ok || failureSchema.safeParse(body).success) throw kiteApiError(response, body, token);
   return z.object({ status: z.literal("success"), data: z.unknown() }).parse(body).data;

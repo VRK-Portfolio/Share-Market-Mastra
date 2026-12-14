@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "../ui/controls";
+
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { activePaperOrder } from "../../lib/market/paper-order-schemas";
@@ -43,13 +45,13 @@ export function PaperRiskPerformance({ terminalExpiresAt }: { terminalExpiresAt:
   const performance = result.performance;
   return <div className="min-h-screen bg-background">
     <Header connected={connected} onConnectionChange={onConnectionChange} terminalExpiresAt={terminalExpiresAt} />
-    <main className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h1 className="text-xl font-semibold">Paper risk &amp; performance</h1>
-          <p className="mt-2 text-sm text-muted">Read-only paper account review. No orders, broker portfolio requests or automation run on this page.</p></div>
+    <main className="app-main">
+      <div className="app-page-heading">
+        <div><p className="eyebrow">Portfolio insights</p><h1 className="app-page-title">Paper risk &amp; performance</h1>
+          <p className="app-page-description">Read-only paper account review. No orders, broker portfolio requests or automation run on this page.</p></div>
         <Link href="/" className="secondary-button text-xs">Back to trading workspace</Link>
       </div>
-      <section className="panel border-warning/30 p-4 text-sm" aria-label="Browser protection warning">
+      <section className="panel border-warning/25 bg-warning/5 p-5 text-sm" aria-label="Browser protection warning">
         <h2 className="font-semibold text-warning">Browser-only protection — not an always-on broker risk system</h2>
         <p className="mt-2 leading-relaxed text-muted">Saved target/stop exits, pending entries and MIS square-off require an open, connected automation-owner trading workspace tab with fresh prices. Closing that tab, going offline, browser suspension or a failed request can leave positions unprotected. This read-only page never takes over automation. Gaps and slippage can exceed planned loss.</p>
       </section>
@@ -57,13 +59,13 @@ export function PaperRiskPerformance({ terminalExpiresAt }: { terminalExpiresAt:
       {(paper.error || live.error || result.error) && <p role="alert" className="text-sm text-negative">{paper.error || live.error || result.error}</p>}
       {!connected ? <section className="panel p-6"><h2 className="font-semibold">Connect Kite to review your private paper account</h2><p className="mt-2 text-sm text-muted">Use the connection control in the header. No sample equity or performance is shown.</p></section>
         : !account ? <p role="status" className="text-sm text-muted">Loading saved paper account...</p> : <>
-        <section className="panel p-5" aria-label="Live paper risk">
+        <section className="panel p-5 sm:p-6" aria-label="Live paper risk">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-semibold">Live marked equity &amp; optional entry guidance</h2>
-            <button type="button" className="secondary-button text-xs" disabled={paper.busy} onClick={() => { void paper.refresh(); }}>Refresh paper account</button>
+            <Button type="button" className="secondary-button text-xs" disabled={paper.busy} onClick={() => { void paper.refresh(); }}>Refresh paper account</Button>
           </div>
           <p className="mt-2 text-xs text-muted">Account refreshes manually and on focus only; prices stream independently. Last account sync: {paper.syncedAt ? `${new Date(paper.syncedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST` : "pending"}. Risk and strategy guidelines are informational only. Missing account marks make guidance incomplete, not entry-blocking.</p>
-          <dl className="paper-metrics mt-5 grid-cols-2 gap-5 md:grid-cols-4">
+          <dl className="paper-metrics risk-metrics mt-5 grid-cols-2 gap-4 2xl:grid-cols-4">
             <div><dt>Live paper equity</dt><dd>{cash(risk?.equity)}</dd></div>
             <div><dt>Per-trade guideline · 0.5%</dt><dd>{cash(risk?.equity == null ? null : risk.equity * 0.005)}</dd></div>
             <div><dt>Combined open + pending risk</dt><dd>{cash(risk?.openRisk)}</dd></div>
@@ -81,7 +83,7 @@ export function PaperRiskPerformance({ terminalExpiresAt }: { terminalExpiresAt:
         {performance && <section className="panel p-5" aria-label="Observed paper performance">
           <h2 className="font-semibold">Observed trade performance · not a forecast</h2>
           <p className="mt-2 text-xs text-muted">A trade is one position cycle from flat to flat, combining adds and partial closes. Net results include saved entry and exit fees; slippage is embedded in modeled fill prices. Open cycles are not scored.</p>
-          <dl className="paper-metrics mt-5 grid-cols-2 gap-5 md:grid-cols-4">
+          <dl className="paper-metrics risk-metrics mt-5 grid-cols-2 gap-4 2xl:grid-cols-4">
             <div><dt>Historical win score</dt><dd>{score(performance.score)}</dd></div>
             <div><dt>Closed-trade sample</dt><dd>{performance.sampleSize}</dd></div>
             <div><dt>Net expectancy / closed trade</dt><dd>{cash(performance.expectancy)}</dd></div>

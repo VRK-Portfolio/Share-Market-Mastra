@@ -1,5 +1,8 @@
 "use client";
 
+import { Button } from "../ui/controls";
+import { Icon } from "../dashboard/icons";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export function TerminalSessionControls({ expiresAt }: { expiresAt: string }) {
@@ -23,7 +26,7 @@ export function TerminalSessionControls({ expiresAt }: { expiresAt: string }) {
     return () => { clearTimeout(timer); clearInterval(poll); window.removeEventListener("focus", check); };
   }, [expiresAt, checkSession]);
   return <div className="max-w-60 text-xs">
-    <button type="button" className="secondary-button whitespace-nowrap text-xs" disabled={busy} onClick={async () => {
+    <Button type="button" className="secondary-button whitespace-nowrap text-xs" disabled={busy} onClick={async () => {
       if (pending.current) return;
       pending.current = true; setBusy(true); setError("");
       try {
@@ -33,7 +36,7 @@ export function TerminalSessionControls({ expiresAt }: { expiresAt: string }) {
       } catch (error) {
         setError(error instanceof Error ? error.message : "Unable to sign out.");
       } finally { pending.current = false; setBusy(false); }
-    }}>{busy ? "Signing out..." : "Sign out"}</button>
+    }} aria-label={busy ? "Signing out..." : "Sign out"}><Icon name="logout" className="size-4 shrink-0" /><span className="hidden sm:inline">{busy ? "Signing out..." : "Sign out"}</span></Button>
     {error && <p role="alert" className="mt-2 break-words text-negative">{error}</p>}
   </div>;
 }

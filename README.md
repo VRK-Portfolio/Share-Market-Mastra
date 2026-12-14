@@ -44,7 +44,13 @@ schema export such as `cashInstrumentSearchSchema.safeParse`, restart
 
 - Private administrator login before the terminal or data APIs can be accessed,
   with MongoDB-backed revocable sessions and persistent login throttling.
-- Responsive Tailwind CSS layout with persistent light/dark themes.
+- Responsive blue-and-slate workspace inspired by personal-audit-frontend, with
+  desktop sidebar navigation, mobile workspace tabs, a market overview strip,
+  split-screen sign-in and persistent light/dark themes.
+- HeroUI v3 inputs, searchable stock/contract comboboxes, select menus, checkboxes,
+  buttons, tabs, dialogs and informational popovers, sharing the workspace theme.
+  The non-modal trading ticket preserves drafts when minimized; account updates
+  and paper automation stay mounted independently of its visibility.
 - Debounced stock-name/symbol dropdown search for NSE/BSE CASH stocks.
 - **Contract opportunities**, beside **Find stock / index options near spot**, opens
   a selectable, ranked option-contract popup and automatically scans verified
@@ -80,8 +86,8 @@ schema export such as `cashInstrumentSearchSchema.safeParse`, restart
 - `technicalindicators` calculates VWAP, RSI, ATR, EMAs and MACD from returned
   Kite candles. SuperTrend uses its ATR implementation.
 
-**No sample-price fallback or automatic order placement.** Real orders require
-an explicit order review and confirmation. Kite streams LTP; other market data is
+**No sample-price fallback or real-order placement.** Only paper orders are
+simulated in the app. Kite streams LTP; other market data is
 fetched on search, interval/exchange changes and manual refresh. Selected F&O
 contracts also refresh snapshots automatically about every 30 seconds by default.
 Prices may reflect
@@ -225,7 +231,7 @@ For intraday confluence, the receipt must be at most 15 minutes old and at least
 one relevant headline must have been published within six hours. Fresh opposing
 sentiment blocks an otherwise eligible setup with WAIT. Aligned or neutral news
 cannot create a setup, bypass structural/volume checks or change existing trend,
-timing, paper-trading or real-order rules. Requested sentiment holds WAIT while
+timing or paper-trading rules. Requested sentiment holds WAIT while
 loading. Missing, stale, thin or failed coverage is explicitly unavailable and
 the existing missing-context conditional behavior remains in effect.
 
@@ -256,76 +262,34 @@ to a browser or shared account. Existing server-side Kite session configuration
 is still required.
 
 The **Paper trading** panel starts each new account with INR 1,00,000 virtual cash.
-Open it from the fixed **Paper trading** button at the bottom-right of the workspace.
-The chatbot-style popup separates **Trade**, **Positions**, **Orders**, **History**
+Open it from the fixed **Paper trade** button at the bottom-right of the workspace.
+The compact non-modal popup uses full-width instrument search, aligned exchange/product
+fields, quantity beside its live order value, and a separate optional-exits group.
+It separates **Trade**, **Positions**, **Orders**, **History**
 and **Account** into focused tabs. Available cash and live open P&L stay visible
-above the tabs. Trade shows instrument selection, then its verdict and entry/exit
-plan, followed by order controls.
-Advice loads only while the Trade tab is open, uses existing technical/option rules,
-and updates from live ticks. **Refresh verdict** reloads indicator snapshots;
-this display never approves, blocks or submits a paper order. Option assumptions
-are independent of the ticket's quantity and entry fields. Contract explanations,
-charge breakdowns and optional risk sizing are expandable; execution errors,
-protection warnings and confirmations remain visible. Positions shows entry/live prices
-and profit/loss with expandable margin details; Orders shows waiting triggers.
-Account holds synchronization, automation, simulation rules and the confirmed
-reset action. Use Left/Right arrows or Home/End to navigate the tabs with a keyboard.
-The popup scrolls independently and the workspace remains interactive.
-The Trade tab uses a minimal ticket: compact balance/navigation, selection,
-verdict and order controls. On wider screens the verdict and controls sit side
-by side to minimize scrolling; smaller screens stack them. Costs, risk details
-and option expiry probability are expandable. Protection inputs, execution
-errors and browser-only exit warnings remain visible. Expanding details or
-viewing long history lists can still require scrolling.
-The minimal paper verdict keeps entry/exit prices visible; its stop and timing
-plan, signal evidence and assumptions expand on demand. On phones the ticket
-uses nearly the full viewport. Entered order target/stop fields stay visible.
-Estimated opening funds (collateral plus fees) sit beside quantity/units and
-update as quantity, price, product or preview side changes. Closing previews
-show fees instead of implying a new collateral requirement. Verdict-recommended
-entry and exit-target prices appear immediately below quantity; unavailable
-recommendations show `--` and never reuse another instrument's plan.
-The same popup now has **Paper trading** (default) and **Actual trading** modes.
-Actual trading uses the Kite account, not paper cash, and does not depend on
-paper-account synchronization. Select a stock/contract, product, units and
-MARKET/LIMIT type, then choose the separate **Review actual BUY** or
-**Review actual SELL** button, authorize the reviewed order, and
-**Confirm actual BUY/SELL**. Entry controls appear before the advisory verdict,
-including on mobile; disconnected controls stay visible but disabled with an
-explanation. Switching modes or reviewing alone never submits a broker order.
-The review API rechecks quotes, contract lots/ticks and exit-only inventory;
-confirmation uses an immutable review and a durable duplicate-submission claim.
-Actual mode shows order value, not broker-required margin or paper collateral.
-Its **Kite available cash** header maps `available.live_balance` from Kite's
-[user margin API](https://kite.trade/docs/connect/v3/user/#funds-and-margins) into
-the retained `clear_cash` contract through the uncached `/api/kite/funds` endpoint, in
-rupees; it is not taken from the paper account or calculated from holdings.
-The balance reloads when actual mode opens, after an order result/status change,
-or with **Refresh balance**. Missing/failed balances show `--` with the error,
-never a simulated balance or fabricated zero. This cash snapshot is not the
-withdrawable balance, a margin quote or a guarantee of order acceptance.
-No live target, stop-loss, GTT, automatic square-off or cancellation is attached:
-manage real positions and exits in Kite. Paper automation remains paper-only.
-Minimizing or switching modes retains the live review/result in the mounted popup.
-An unresolved/open order blocks a new live review in that ticket; use **Check
-actual order status**. Save the reference before confirming, especially before
-reloading or leaving the page. A timeout/UNKNOWN outcome is never retried
-automatically; check Kite by reference before placing another order.
-Live setup/troubleshooting expands on failures: activate the Connect
-subscription/order permissions, enable the relevant segment, fund the account,
-and whitelist the server's outbound **static public IP** in
-[Kite developer app](https://developers.kite.trade/), not `127.0.0.1`.
-For localhost, obtain a static public IP from your ISP and use that network.
-Configure MongoDB for durable order review/attempt storage. Broker rejection reasons are
-shown when provided; a successful login/feed alone does not verify order access.
-Use its close button, the launcher again, or Escape
+above the tabs. Trade is market-only: instrument, exchange, holding period,
+quantity, optional target/stop and BUY/SELL. Order value updates with the entered
+quantity and live unit price, using whole contract lots for F&O. It shows full
+notional before fees/slippage, not leveraged margin; missing prices or invalid
+quantities show `--`. Verdict panels, recommended prices,
+cost breakdowns and sizing tools are not part of this ticket.
+Positions, pending orders and history display one record per page, with Previous/Next
+controls instead of scrolling lists. History separates closed trades, fills, daily
+P&L and saved order activity; detail views split prices, fees, other levies and notes.
+Account separates balance, automation, connection, simulation rules and reset.
+Use Left/Right arrows or Home/End to navigate the main tabs with a keyboard.
+The popup has no scrolling content area; the workspace remains interactive.
+Actual trading, broker order reviews, order placement/status routes and the live-order
+configuration flag have been removed. Broker market-data and read-only portfolio
+access remain available. No application action places a real broker order.
+Use its close button or Escape
 inside the popup to minimize it. Draft form inputs, live subscriptions and enabled
 automation stay active while minimized or switching tabs; neither pauses automation.
 The launcher flags paused automation or errors for review. Closing the terminal
 still stops automatic execution as described below.
 Connect Kite and use the panel's own stock picker, exchange and MIS/CNC selector
 to stream a specific stock independently of the analysis panel. Enter a quantity,
-choose an order type and confirm **Paper BUY** or **Paper SELL**. These actions never call the broker order
+optionally enter target/stop prices and confirm **Paper BUY** or **Paper SELL**. These actions never call the broker order
 endpoint and work independently of advisory verdicts. The authenticated server
 verifies CASH equity metadata and fetches a fresh Kite REST execution quote.
 Browser WebSocket ticks carry only a `kite:verify-rest` marker: they cannot sign
@@ -341,37 +305,20 @@ same-day and at most 60 seconds old, rounded to paise, during weekday
 09:15-15:30 IST sessions. Fresh quotes are still required on exchange holidays;
 no holiday calendar is inferred.
 
-The paper form leaves target/stop inputs empty and shows suggested prices below
-each field, 5% either side of the
-reference: BUY/long uses target +5%, stop -5%; permitted short SELL reverses them.
-Market entries use the fresh live price; Limit/GTT use the entered limit.
-Existing-position exit brackets use the fresh live price and the position's
-long/short direction. Values round to paise for CASH or the contract's tick for
-F&O; unavailable references or rounding that cannot produce distinct positive
-levels leave suggestions unavailable with an explanation. Type each price or
-click its adjacent **Use** button to copy that suggestion into its input.
-Both typed and copied prices remain fixed when the reference changes, scoped
-to the instrument, product, direction and entry/exit context. Clearing a field
-leaves it empty. Protection direction must match the intended Paper BUY/SELL
-action; no values are populated automatically on submission. Confirmation
-shows the entered target/stop. These are optional suggestions, not recommended risk levels;
-server-side price, funding, contract and short-selling checks remain enforced.
+The paper form leaves target/stop inputs empty. Enter the prices manually for the
+intended BUY/SELL direction; no suggested prices are populated. Draft quantity and
+prices reset when the instrument/product changes and persist when minimized or
+switching tabs. Confirmation shows entered protection and estimated charges.
+Server-side price, funding, contract and short-selling checks remain enforced.
 Entry target/stop protection is optional: clear **Attach target + stop-loss**
 to submit without new protection. Existing linked exits are retained/resized.
 Risk budgets, daily loss and indicator/depth/timing agreement are informational
-only, not entry requirements. The form shows open-position stop risk, pending-entry risk, the 2% combined guideline
-and remaining budget. Risk-sizing buttons use the smaller of that remaining
-budget and the 0.5% per-trade allowance, including estimated costs and whole
-contract lots; market-entry estimates include adverse entry slippage. When
-adding to a market position, sizing first accounts for replacing protection on
-the existing units. Suggestions remain estimates, not execution approval:
-execution prices, supplied protection, funds and contract rules are rechecked
-server-side. An exhausted or unavailable risk allowance produces no sizing
-suggestion, but does not prevent a manually entered quantity from being submitted.
+only, not entry requirements. Detailed risk budgets remain on the risk/performance
+page, not in the compact order form. Execution prices, supplied protection, funds
+and contract rules are rechecked server-side.
 Cash available and leveraged margin are not risk budget.
 Submission progress, validation/server rejections, cancellation and confirmed
-results appear in the sticky action bar beside Paper BUY/SELL, not only above
-the scrollable form. Disabled actions explain missing connection, account
+results appear beside Paper BUY/SELL in the compact form. Disabled actions explain missing connection, account
 synchronization or live prices. A rejected or unconfirmed order never shows a
 successful fill; inspect the displayed reason instead of repeatedly submitting.
 
@@ -459,7 +406,7 @@ a misleading score or resetting history.
 
 ### Conditional orders and browser-only execution
 
-Each **Positions** card includes a live, rule-based exit suggestion: consider exiting
+Select **Positions → Exit protection** for a live, rule-based exit suggestion: consider exiting
 when the saved target/stop is reached or MIS/expiry-day square-off is due; otherwise
 hold only within the saved exit plan. Missing or partial protection prompts a review.
 Stale/offline prices and closed sessions withhold live exit guidance; expired contracts
@@ -468,8 +415,9 @@ existing live prices and the session clock, without extra polling or new automat
 orders. They are not trend forecasts. Open P&L excludes fees; a target hit does not
 guarantee a net profit after costs and slippage.
 
-Open **Positions** also offers **Check entry with history**. This on-demand,
-authenticated check loads 14 calendar days of 15-minute candles and 90 calendar
+The authenticated entry-history API remains available for research, but its
+detailed candle tables are no longer part of the compact paper popup.
+This on-demand check loads 14 calendar days of 15-minute candles and 90 calendar
 days of daily candles, anchored to the persisted **first opening fill** of the
 current position cycle. Additions/partial exits do not rewrite that entry price;
 later additions and the current averaged basis are explicitly not graded. The
@@ -503,9 +451,9 @@ missing OHLC, so an incomplete entry-day daily bar or current 15-minute bar
 cannot invalidate otherwise complete pre-entry history. This does not lower
 the 50-candle requirement or substitute a different instrument.
 
-The paper order-type menu follows the holding period: Intraday (MIS) offers Market
-and Limit; Carry-forward (CNC) also offers GTT. Target + stop-loss exits remain
-available for both. Switching from CNC GTT to MIS resets the order type to Market.
+The ticket creates market orders only. The existing paper engine still processes
+previously saved Limit/GTT/bracket instructions; Orders can inspect and cancel them.
+The following describes retained engine behavior, not additional entry controls:
 
 - **Market:** immediate simulated fill at a verified live price.
 - **Limit (day):** BUY only at/below the limit; SELL only at/above it. MIS limits
@@ -665,8 +613,8 @@ and [NSE STT circular](https://nsearchives.nseindia.com/content/circulars/FATAX7
 Income/capital-gains tax, interest, penalties, exercise and physical settlement
 are not simulated.
 
-The order ticket previews a BUY/SELL-specific charge breakdown and entry funds
-including charges. Saved fills persist their breakdown; history shows gross and
+The order confirmation includes estimated BUY/SELL charges. Saved fills persist
+their breakdown; the History fee/levy views show every saved component and gross and
 net completed P&L, and the risk page totals saved V2 charge components separately
 from older, unitemized fees. Pending entries reserve margin plus estimated charges;
 placing/cancelling unfilled orders or setting protection does not debit brokerage.
@@ -737,7 +685,7 @@ quote freshness, signed-price and server ledger checks still apply.
 on all devices and restores the starting balance. Browser-only records from the
 previous implementation are neither imported nor deleted; clearing browser data
 does not delete the MongoDB account. This ledger remains separate from real
-holdings and the older order-review PAPER simulation receipts.
+holdings. Older order-review receipts are not migrated or deleted.
 
 ## Components and data
 
@@ -766,7 +714,6 @@ holdings and the older order-review PAPER simulation receipts.
    KITE_API_SECRET=<your Kite app secret>
    KITE_SESSION_SECRET=<separate random value of at least 32 characters>
    KITE_REDIRECT_URI=https://sharemarket.vijayrameshkumar.dev/api/kite/session/callback
-   KITE_LIVE_ORDERS_ENABLED=false
    ```
 
    Generate the session secret with `openssl rand -hex 32`. For local development,
@@ -804,8 +751,7 @@ Session endpoints:
 - `DELETE /api/kite/session`: clears the cookie. This does not revoke the token
   on Kite.
 
-Order details use the existing reviewed-order API:
-`GET /api/kite/orders?reference=<review-reference>`. Application routes are
+Real-order review, submission and status APIs are removed. Application routes are
 `/api/kite/*`; native Kite transport lives in `src/lib/kite/`, with normalized
 contracts and trading workflows in `src/lib/broker/`. Obsolete provider endpoints,
 Python feed/SSE transport and parsers are removed. New records use `brokerSymbol`;
@@ -1438,7 +1384,7 @@ time-decay and settlement risks. Targets refer to the contract/premium.
 Futures SELL may describe a conditional short subject to margin/eligibility.
 Options SELL means exit/avoid, never an uncovered option-writing setup.
 All F&O GTT suggestions are disabled; analysis itself places no orders.
-The separate order-review action is described below; it does not execute GTT.
+Only the separate paper portfolio supports simulated execution.
 
 ### Technical verdict (no LLM)
 
@@ -1494,7 +1440,7 @@ Entry is the current reference price rounded to tick size. Risk distance is
 **at least 1.5xATR**, rounded outward; targets are **2R and 3R** from rounded entry.
 Reward/risk is calculated from the rounded first target and stop, not a profit
 probability. F&O uses verified contract tick size; CASH suggestions use paise
-precision and the order review still checks actual exchange tick size. Plans
+precision; verify the exchange's tradable tick size before using reference levels. Plans
 whose positive, directional levels cannot be represented safely become HOLD.
 Recent 20-candle low/high are shown as observed context, not guaranteed support
 or target forecasts.
@@ -1705,96 +1651,13 @@ Missing Google credentials return 503, generation/invalid output errors return
 an upstream 401 clears the session. API/provider error bodies and credentials
 are never returned or logged by the recommendation route.
 
-### Order review: paper trading and real orders
+### Paper-only execution
 
-After a BUY/SELL prediction, click **Review order / paper trade**. HOLD does not
-offer an actionable order. The default is **PAPER** and **LIMIT**. Choose PAPER
-or LIVE, MARKET or LIMIT, and edit quantity and limit price. F&O quantity is
-specified in units (a multiple of the verified lot size), not a number of lots.
-Click **Get order review**; this fetches a new quote and verifies catalog metadata,
-product, quantity and tick size without submitting anything.
-
-The review shows side, symbol, exchange, segment, MIS/CNC/NRML product, quantity,
-price, estimated value, expiry and a unique reference. Estimated value excludes
-fees/slippage and is **not margin required**. Reviews expire after two minutes.
-Save the reference, acknowledge the risk statement, then click **Confirm paper
-trade** or **Confirm real order**. The server uses the reviewed immutable order,
-not new prices/quantities supplied with the confirmation, and revalidates it.
-The agent has no order tools and never executes orders.
-
-- `POST /api/kite/orders` for review:
-  `{ "symbol":"RELIANCE", "exchange":"NSE", "segment":"CASH", "product":"MIS",
-  "side":"BUY", "quantity":1, "orderType":"LIMIT", "limitPrice":100,
-  "execution":"PAPER" }`.
-- `POST /api/kite/orders` for confirmation:
-  `{ "reference":"<review reference>", "confirmed":true }`.
-- `GET /api/kite/orders?reference=<review reference>` checks status for that
-  authenticated session. Real status uses Kite order history or current-day tag lookup.
-
-Real orders use Kite's form-encoded `POST /orders/regular`,
-`Authorization: token api_key:access_token` and `X-Kite-Version: 3`.
-NSE/BSE derivatives map to NFO/BFO, and quantity remains contract units.
-Only a single DAY MARKET/LIMIT order is submitted. MARKET uses
-`market_protection=-1` (automatic broker protection), so fill/limit behavior can
-differ from an unprotected market order. The returned order ID acknowledges
-submission, not execution. Targets,
-stop-loss and GTT are **not protective orders**, not linked and not submitted.
-Manage real exits/cancellations and check actual fills in Kite. MARKET prices
-are not guaranteed; they require a quote whose last-trade timestamp is no more than
-60 seconds old and no more than five seconds in the future. Errors identify a
-missing/future timestamp or the last-trade time and age. Outside regular weekday
-09:15-15:30 IST hours, stale quotes show after-hours guidance, not a promise that
-refreshing or switching to LIMIT will work. Check after-market eligibility in
-Kite; this ticket never automatically changes order type or relaxes freshness.
-Indices and expired/unknown contracts cannot be ordered.
-Quantity must be a positive integer up to 1,000,000 units and respect lot/tick sizes.
-Broker funds, margin, exchange hours, order limits and eligibility still apply.
-
-CASH CNC SELL and option SELL are exit-only: real orders recheck long holdings/
-positions for the selected product. Broker reservations and concurrent orders
-outside this app can still affect sellable inventory; verify existing pending
-orders and broker eligibility yourself. No uncovered option-writing workflow
-is offered.
-
-The separate legacy order-ticket Paper mode (not the MongoDB paper portfolio)
-simulates MARKET fills at the newly fetched REST quote, without fees,
-slippage, exchange matching or liquidity modelling. Paper LIMIT orders are
-recorded as pending, **never automatically filled**. This is a simple order
-simulation, not a full paper portfolio: no paper holdings ledger, exit inventory,
-background fill engine, P&L or cancellation engine is maintained. Paper CNC/option
-SELL is therefore unavailable. Paper submission never calls Kite's create-order API.
-
-The server keeps reviews, permanent attempt claims and outcomes in MongoDB's
-`kite_order_reviews` collection. Records are bound to the current Kite token
-via a keyed hash; tokens are not written to this collection. An atomic,
-majority-acknowledged claim permits one attempt per reference across instances.
-Missing persistence blocks dispatch. Tags aid reconciliation but are not broker
-idempotency keys. Timeouts, malformed responses and disconnected
-clients must be treated as **unknown outcomes**, not safe-to-retry failures.
-Use **Check order status** or Kite itself; never create a duplicate to work around
-an unknown outcome. HTTP acknowledgement alone does not prove a fill.
-Order-related HTTP 401 responses are checked against `GET /user/profile`
-before declaring the account session expired. If Kite confirms the account
-token is valid, the app retains the cookie and returns a local HTTP 403 with
-the safely redacted order-access reason. An inconclusive verification returns
-502 and retains the session; only a confirmed account 401 clears it.
-This applies to order review, confirmation validation, submission and status.
-The UI shows these errors in the order dialog instead of removing the dashboard.
-No order is automatically retried or resubmitted. Retained authentication does
-not grant order permissions: check the provider's error, Trading API subscription
-and order eligibility with Kite. Order requests allow up to 45 seconds for
-validation, submission and the bounded authentication check.
-Each mounted review supports only one confirmation attempt.
-After a paper result, an unsubmitted result or a terminal broker status, **Start
-new order review** prepares a separate order without calling Gemini again.
-Pending/unknown real orders must be reconciled before this action is available.
-
-**Hosting:** all instances must share the MongoDB database and session secret.
-Never delete attempt records while orders may be pending. Old `.groww-orders`
-files are not read, migrated or deleted; reconcile old Groww orders in Groww.
-After token renewal, use Kite
-to reconcile references from the previous session. Retain the reference even if
-you close the dialog, change stocks, refresh or disconnect.
+Use the **Paper trade** launcher for market-order simulation. Recommendations
+and calculators never submit orders. The former broker-order review/confirmation
+API and its dedicated UI, transport and persistence code are removed.
+Existing broker orders must be managed directly in Kite; removing this feature
+does not cancel orders or delete historical broker review records.
 
 ### True streaming prices and Vercel
 
@@ -1828,13 +1691,7 @@ No Python SDK, subprocess, virtual environment, SSE host or setup command is
 required. Deploy the normal Next.js app on Vercel with the variables above.
 Do not include tokens, WebSocket URLs or network captures in shared logs.
 
-**Actual-order restriction:** Zerodha requires registered static outbound IPs
-for API placement from 1 April 2026. Data, WebSocket and read-only APIs do not
-have that restriction. Keep `KITE_LIVE_ORDERS_ENABLED=false` until your hosting
-has compliant static egress registered with Zerodha; changing the flag alone
-does not create static networking. Default Vercel egress cannot guarantee it.
-No paid static networking is provisioned automatically.
-See [Zerodha's static-IP requirements](https://support.zerodha.com/category/trading-and-markets/general-kite/kite-api/articles/static-ip).
+The app does not place real orders or require static egress for order placement.
 
 #### Docker deployment
 

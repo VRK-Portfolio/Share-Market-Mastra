@@ -1,5 +1,7 @@
 "use client";
 
+import { Button, Input, SelectField, SelectItem } from "../ui/controls";
+
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { nifty100Schema } from "../../lib/broker/nifty100-schemas";
@@ -21,16 +23,19 @@ export function Nifty100Screener({ terminalExpiresAt }: { terminalExpiresAt: str
   const onSessionExpired = useCallback(() => { setConnected(false); setExpired(true); }, []);
   return <div className="min-h-screen bg-background">
     <Header connected={connected} onConnectionChange={onConnectionChange} terminalExpiresAt={terminalExpiresAt} />
-    <main className="mx-auto max-w-[1600px] space-y-5 px-4 py-6 sm:px-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h1 className="text-xl font-semibold">NIFTY 100 stock screener</h1>
-          <p className="mt-2 text-sm text-muted">Separate intraday and carry-forward indicator verdicts across the official NSE index constituents.</p></div>
+    <main className="app-main">
+      <div className="app-page-heading">
+        <div><p className="eyebrow">Market discovery</p><h1 className="app-page-title">NIFTY 100 stock screener</h1>
+          <p className="app-page-description">Separate intraday and carry-forward indicator verdicts across the official NSE index constituents.</p></div>
         <Link href="/" className="secondary-button text-xs">Back to stock terminal</Link>
       </div>
-      <section aria-label="Screener limitations" className="panel border-warning/30 p-4 text-xs leading-relaxed text-muted">
-        <p>Cached detailed analysis appears first. Kite&apos;s WebSocket-backed price feed updates prices, price-dependent verdict checks and trade levels locally, without an analysis API request on each tick.</p>
+      <section aria-label="Screener limitations" className="panel p-5 text-xs leading-relaxed text-muted">
+        <h2 className="text-sm font-semibold text-foreground">Screen with context</h2>
+        <p className="mt-2">Cached detailed analysis appears first. Kite&apos;s WebSocket-backed price feed updates prices, price-dependent verdict checks and trade levels locally, without an analysis API request on each tick.</p>
+        <details className="mt-3 border-t border-line pt-3"><summary className="cursor-pointer font-medium text-accent">Data freshness &amp; screening limitations</summary>
         <p className="mt-2">Indicators remain confirmed snapshots from completed 15m / daily candles. Only missing or outdated historical baselines load through paced API requests; the first visit can still take several minutes. A newly completed candle invalidates its baseline until updated history arrives. Volume, new candles and indicators are never invented from LTP ticks.</p>
         <p className="mt-2">A fresh matching live tick and current historical baseline are required; missing/stale feeds show HOLD. MIS requires an open session before 15:20 IST. No AI or orders run here. Technical screening does not confirm news, sector context, ORB/volume or liquidity. CNC SELL means exit/avoid, not a new short.</p>
+        </details>
       </section>
       {expired && <p role="alert" className="text-sm text-negative">Kite session expired. Reconnect in the header to restart the scan.</p>}
       {connected ? <ConnectedScreener onSessionExpired={onSessionExpired} />
@@ -77,7 +82,7 @@ function ConnectedScreener({ onSessionExpired }: { onSessionExpired: () => void 
   }, [revision, onSessionExpired]);
   if (!current) return <p role="status" className="text-sm text-muted">Verifying the official 100-stock NIFTY 100 constituent list...</p>;
   if (!current.data) return <section className="panel p-5"><p role="alert" className="text-sm text-negative">{current.error}</p>
-    <button type="button" className="secondary-button mt-3 text-xs" onClick={() => setRevision(value => value + 1)}>Retry constituent list</button></section>;
+    <Button type="button" className="secondary-button mt-3 text-xs" onClick={() => setRevision(value => value + 1)}>Retry constituent list</Button></section>;
   return <>{cacheNotice && <p role="alert" className="text-xs text-warning">{cacheNotice}</p>}
     <ScreenerResults key={current.data.fetchedAt} universe={current.data} onSessionExpired={onSessionExpired} /></>;
 }
@@ -115,7 +120,7 @@ function ScreenerResults({ universe, onSessionExpired }: { universe: Nifty100; o
     <section className="panel p-4" aria-label="Live screener feed">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h2 className="font-semibold">Live price analysis</h2><p role="status" className="mt-1 text-xs text-muted">{fresh}/{universe.stocks.length} stocks with fresh live ticks · two subscriptions of up to 50 stocks · updates batched every 250ms</p></div>
-        <button type="button" className="secondary-button text-xs" onClick={live.reconnect}>Reconnect live feed</button>
+        <Button type="button" className="secondary-button text-xs" onClick={live.reconnect}>Reconnect live feed</Button>
       </div>
       {live.error && <p role="alert" className="mt-3 text-xs text-negative">{live.error}</p>}
       <p className="mt-2 text-[11px] text-muted">Kite WebSocket → terminal event stream. No REST price polling. Feed disconnects or missing ticks cannot approve entries.</p>
@@ -126,10 +131,10 @@ function ScreenerResults({ universe, onSessionExpired }: { universe: Nifty100; o
           <p role="status" className="mt-1 text-xs text-muted">{scan.done}/{scan.total} current histories · {scan.available} available including cached/outdated · {failures} failed
             {scanning && scan.active ? ` · ${scan.active.symbol} ${scan.active.mode}` : ""}</p></div>
         <div className="flex flex-wrap gap-2">
-          {!complete && <button type="button" className="secondary-button text-xs" disabled={scan.cooldown > 0}
-            onClick={scan.paused ? scan.resume : scan.pause}>{scan.paused ? scan.cooldown ? `Resume in ${scan.cooldown}s` : "Resume history" : "Pause history"}</button>}
-          <button type="button" className="secondary-button text-xs" disabled={scanning || scan.cooldown > 0} onClick={scan.rescan}>Refresh missing/outdated history</button>
-          {!!failures && <button type="button" className="secondary-button text-xs" disabled={scanning || scan.cooldown > 0} onClick={scan.rescan}>Retry failed histories</button>}
+          {!complete && <Button type="button" className="secondary-button text-xs" disabled={scan.cooldown > 0}
+            onClick={scan.paused ? scan.resume : scan.pause}>{scan.paused ? scan.cooldown ? `Resume in ${scan.cooldown}s` : "Resume history" : "Pause history"}</Button>}
+          <Button type="button" className="secondary-button text-xs" disabled={scanning || scan.cooldown > 0} onClick={scan.rescan}>Refresh missing/outdated history</Button>
+          {!!failures && <Button type="button" className="secondary-button text-xs" disabled={scanning || scan.cooldown > 0} onClick={scan.rescan}>Retry failed histories</Button>}
         </div>
       </div>
       <progress aria-label="NIFTY 100 scan progress" value={scan.done} max={scan.total} className="mt-3 h-2 w-full accent-accent" />
@@ -146,11 +151,11 @@ function ScreenerResults({ universe, onSessionExpired }: { universe: Nifty100; o
       </section>)}
     </div>
     <div className="flex flex-wrap items-end gap-3">
-      <label className="field-label min-w-0 flex-1">Search stock or sector<input type="search" className="field mt-2 w-full" value={query} onChange={event => setQuery(event.target.value)} placeholder="RELIANCE, banking..." /></label>
-      <label className="field-label">Filter timeframe<select className="field mt-2 block" value={filterMode} onChange={event => setFilterMode(event.target.value === "CNC" ? "CNC" : "MIS")}><option value="MIS">Intraday</option><option value="CNC">Carry forward</option></select></label>
-      <label className="field-label">Verdict<select className="field mt-2 block" value={filter} onChange={event => setFilter(event.target.value)}>
-        {["ALL", "BUY", "SELL", "HOLD", "ERROR", "PENDING"].map(value => <option key={value} value={value}>{value === "ALL" ? "All verdicts" : value}</option>)}
-      </select></label>
+      <label className="field-label min-w-0 flex-1">Search stock or sector<Input type="search" className="field mt-2 w-full" value={query} onChange={event => setQuery(event.target.value)} placeholder="RELIANCE, banking..." /></label>
+      <SelectField triggerClassName="field mt-2 block" value={filterMode} onChange={value => setFilterMode(value === "CNC" ? "CNC" : "MIS")} label="Filter timeframe" className="field-label"><SelectItem id="MIS" textValue="Intraday">Intraday</SelectItem><SelectItem id="CNC" textValue="Carry forward">Carry forward</SelectItem></SelectField>
+      <SelectField triggerClassName="field mt-2 block" value={filter} onChange={value => setFilter(value)} label="Verdict" className="field-label">
+        {["ALL", "BUY", "SELL", "HOLD", "ERROR", "PENDING"].map(value => <SelectItem id={String(value)} textValue={String((value === "ALL" ? "All verdicts" : value))} key={value}>{value === "ALL" ? "All verdicts" : value}</SelectItem>)}
+      </SelectField>
     </div>
     <p role="status" className="text-xs text-muted">Showing {visible.length} of {universe.stocks.length} stocks. Current prices drive verdicts and levels; historical indicators change only when closed-candle history refreshes.</p>
     <div role="region" aria-label="Stock screener results" tabIndex={0} className="panel min-w-0 overflow-x-auto">

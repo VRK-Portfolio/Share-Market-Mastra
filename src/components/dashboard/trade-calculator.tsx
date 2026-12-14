@@ -1,6 +1,8 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { Button, Dialog, Input, SelectField, SelectItem } from "../ui/controls";
+
+import { useId, useState } from "react";
 import { calculateTradeCosts, defaultFeeAssumptions, feeNames, feeSources } from "../../lib/market/trade-calculator";
 import type { CalculatorPlan, FeeAssumptions } from "../../lib/market/trade-calculator";
 import { decimal, money } from "./format";
@@ -43,7 +45,7 @@ const feeLabels = {
 };
 
 export function TradeCalculator({ result, source }: { result: CalculatorPlan; source: "TECHNICAL" | "GEMINI" }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
   const titleId = useId();
   const [plan, setPlan] = useState(result);
   const [draft, setDraft] = useState(() => initialDraft(result));
@@ -60,42 +62,40 @@ export function TradeCalculator({ result, source }: { result: CalculatorPlan; so
   const change = (key: Exclude<keyof Draft, "sizing">, value: string) => setDraft((previous) => ({ ...previous, [key]: value }));
 
   return <div className="mt-5 border-t border-line pt-4">
-    <button type="button" className="secondary-button text-sm" aria-haspopup="dialog"
+    <Button type="button" className="secondary-button text-sm" aria-haspopup="dialog"
       onClick={() => {
         const snapshot = { ...result, targetPrices: [...result.targetPrices] };
         setPlan(snapshot); setDraft(initialDraft(snapshot)); setFees(feeDraft(defaultFeeAssumptions(snapshot)));
-        dialog.current?.showModal();
-      }}>Calculate cost / shares / GTT</button>
-    <dialog ref={dialog} aria-labelledby={titleId}
-      className="fixed inset-0 m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-4xl overflow-y-auto rounded-2xl border border-line bg-panel p-5 text-foreground shadow-xl backdrop:bg-black/50 sm:p-7">
+        setOpen(true);
+      }}>Calculate cost / shares / GTT</Button>
+    <Dialog open={open} onOpenChange={setOpen} aria-labelledby={titleId} className="max-w-4xl">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id={titleId} className="text-lg font-semibold">Trade cost, quantity &amp; GTT calculator</h2>
-        <button type="button" className="secondary-button text-xs" onClick={() => dialog.current?.close()}>Close calculator</button>
+        <Button type="button" className="secondary-button text-xs" onClick={() => setOpen(false)}>Close calculator</Button>
       </div>
       <p className="mt-3 text-sm">{source} result / {plan.symbol} / {plan.exchange} / {plan.segment} / {plan.mode} / {plan.decision}</p>
       <p className="mt-2 text-xs text-muted">Analysis snapshot: {plan.snapshotAt ? new Date(plan.snapshotAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "unavailable"} IST. Prices are captured on opening and do not change with streaming ticks. Calculations update locally as you edit; nothing is sent to Google, Kite or the order journal.</p>
       {plan.entryPrice === null && <p className="mt-3 text-xs text-warning">This result has no new entry plan. The reference quote is used only as an editable cost illustration; missing targets/stop-loss are not fabricated.</p>}
       <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <label className="field-label">Sizing mode<select className="field mt-1 w-full" aria-label="Calculator sizing mode" value={draft.sizing}
-          onChange={(event) => setDraft((previous) => ({ ...previous, sizing: event.target.value === "BUDGET" ? "BUDGET" : "QUANTITY" }))}>
-          <option value="QUANTITY">Manual quantity / units</option><option value="BUDGET" disabled={exitOnly}>Full notional budget + fees</option>
-        </select></label>
+        <SelectField triggerClassName="field mt-1 w-full" aria-label="Calculator sizing mode" value={draft.sizing} onChange={(value) => setDraft((previous) => ({ ...previous, sizing: value === "BUDGET" ? "BUDGET" : "QUANTITY" }))} label="Sizing mode" className="field-label">
+          <SelectItem id="QUANTITY" textValue="Manual quantity / units">Manual quantity / units</SelectItem><SelectItem id="BUDGET" textValue="Full notional budget + fees" isDisabled={exitOnly}>Full notional budget + fees</SelectItem>
+        </SelectField>
         {draft.sizing === "QUANTITY" ? <label className="field-label">{plan.segment === "CASH" ? "Number of shares" : "Number of units (lot multiples)"}
-          <input aria-label="Calculator quantity" className="field mt-1 w-full" type="number" min={plan.instrument?.lotSize ?? 1} step={plan.instrument?.lotSize ?? 1}
+          <Input aria-label="Calculator quantity" className="field mt-1 w-full" type="number" min={plan.instrument?.lotSize ?? 1} step={plan.instrument?.lotSize ?? 1}
             value={draft.quantity} onChange={(event) => change("quantity", event.target.value)} /></label>
-          : <label className="field-label">Budget ceiling (Rs, includes entry charges)<input aria-label="Calculator budget" className="field mt-1 w-full" type="number" min="0.01" step="0.01"
+          : <label className="field-label">Budget ceiling (Rs, includes entry charges)<Input aria-label="Calculator budget" className="field mt-1 w-full" type="number" min="0.01" step="0.01"
             value={draft.budget} onChange={(event) => change("budget", event.target.value)} /></label>}
-        <label className="field-label">Planned execution / cost price (Rs)<input aria-label="Calculator entry price" className="field mt-1 w-full" type="number" min="0.00000001" step={plan.instrument?.tickSize ?? 0.01}
+        <label className="field-label">Planned execution / cost price (Rs)<Input aria-label="Calculator entry price" className="field mt-1 w-full" type="number" min="0.00000001" step={plan.instrument?.tickSize ?? 0.01}
           value={draft.entryPrice} onChange={(event) => change("entryPrice", event.target.value)} /></label>
-        <label className="field-label">Target price (Rs)<input aria-label="Calculator target price" className="field mt-1 w-full" type="number" min="0.00000001" step={plan.instrument?.tickSize ?? 0.01} disabled={exitOnly}
+        <label className="field-label">Target price (Rs)<Input aria-label="Calculator target price" className="field mt-1 w-full" type="number" min="0.00000001" step={plan.instrument?.tickSize ?? 0.01} disabled={exitOnly}
           value={draft.targetPrice} onChange={(event) => change("targetPrice", event.target.value)} /></label>
-        <label className="field-label">Stop-loss price (Rs)<input aria-label="Calculator stop price" className="field mt-1 w-full" type="number" min="0.00000001" step={plan.instrument?.tickSize ?? 0.01} disabled={exitOnly}
+        <label className="field-label">Stop-loss price (Rs)<Input aria-label="Calculator stop price" className="field mt-1 w-full" type="number" min="0.00000001" step={plan.instrument?.tickSize ?? 0.01} disabled={exitOnly}
           value={draft.stopLoss} onChange={(event) => change("stopLoss", event.target.value)} /></label>
-        {gttEligible && <label className="field-label">Advisory GTT entry trigger (Rs)<input aria-label="Calculator GTT entry trigger" className="field mt-1 w-full" type="number" min="0.01" step="0.01"
+        {gttEligible && <label className="field-label">Advisory GTT entry trigger (Rs)<Input aria-label="Calculator GTT entry trigger" className="field mt-1 w-full" type="number" min="0.01" step="0.01"
           value={draft.entryTriggerPrice} onChange={(event) => change("entryTriggerPrice", event.target.value)} /></label>}
       </div>
       {!!plan.targetPrices.length && <div className="mt-3 flex flex-wrap gap-2">{plan.targetPrices.map((target, index) =>
-        <button key={`${index}:${target}`} type="button" className="secondary-button text-xs" onClick={() => change("targetPrice", String(target))}>Use target {index + 1}: {money(target)}</button>)}</div>}
+        <Button key={`${index}:${target}`} type="button" className="secondary-button text-xs" onClick={() => change("targetPrice", String(target))}>Use target {index + 1}: {money(target)}</Button>)}</div>}
       <p className="mt-3 text-xs text-muted">Lot size {plan.instrument?.lotSize ?? 1}{plan.instrument ? ` / verified tick ${plan.instrument.tickSize}` : " / CASH tick not verified here"}. Budget uses full notional/premium plus entry fees, not leveraged buying power or futures margin. Exit-only SELL requires owned units.</p>
       {calculation.ok && <section aria-label="Overall estimated profit and loss" className="mt-5 rounded-xl border border-accent/30 bg-accent/5 p-4">
         <h3 className="text-sm font-semibold">Overall estimated profit / loss</h3>
@@ -121,7 +121,7 @@ export function TradeCalculator({ result, source }: { result: CalculatorPlan; so
         <p className="mt-3 text-xs text-muted">Legacy simulation rates are preserved, not a Zerodha tariff estimate. Verify and edit charges against Kite before making an actual trade. NSE transaction/IPFT rates use the March 2026 circular; derivative STT uses April 2026 rates. GST applies to brokerage, exchange, IPFT, SEBI and DP, not STT/stamp duty. Brokerage assumes one executed order per leg.</p>
         {plan.exchange === "BSE" && <p className="mt-3 text-xs text-warning">Confirm your BSE security-group transaction rate and enter a verified IPFT percentage (0 only if your broker confirms none). An unknown rate is never silently assumed zero.</p>}
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{feeFields.map(({ key, label }) =>
-          <label key={key} className="field-label">{label}<input aria-label={`Calculator ${key}`} className="field mt-1 w-full" type="number" min="0" step="any"
+          <label key={key} className="field-label">{label}<Input aria-label={`Calculator ${key}`} className="field mt-1 w-full" type="number" min="0" step="any"
             value={fees[key]} onChange={(event) => setFees((previous) => ({ ...previous, [key]: event.target.value }))} /></label>)}</div>
         <div className="mt-3 flex flex-wrap gap-3 text-xs">{feeSources.map((item) => <a key={item.url} className="text-accent underline" href={item.url} target="_blank" rel="noopener noreferrer">{item.label}</a>)}</div>
       </details>
@@ -158,7 +158,7 @@ export function TradeCalculator({ result, source }: { result: CalculatorPlan; so
         </div>
         <ul className="mt-4 list-disc space-y-2 pl-5 text-xs text-muted">{calculation.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
       </>}
-      <p className="mt-5 text-xs text-warning">This calculator does not place orders, GTTs, targets or stops, verify funds/inventory, or calculate personal income tax. Use the existing separate order review for an explicitly confirmed entry/exit order.</p>
-    </dialog>
+      <p className="mt-5 text-xs text-warning">This calculator does not place orders, GTTs, targets or stops, verify funds/inventory, or calculate personal income tax. Use Paper trade for simulated market orders; manage real trades directly in Kite.</p>
+    </Dialog>
   </div>;
 }

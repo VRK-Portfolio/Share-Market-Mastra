@@ -1,5 +1,7 @@
 "use client";
 
+import { Button, SelectField, SelectItem } from "../ui/controls";
+
 import { useEffect, useState } from "react";
 import { benchmarkSnapshotSchema, indexListSchema } from "../../lib/broker/benchmark-schemas";
 import type { BenchmarkSnapshot } from "../../lib/broker/benchmark-schemas";
@@ -165,11 +167,11 @@ export function PriceActionConfluence({ data, mode, loading, error, onSessionExp
       <summary className="cursor-pointer">Company news sentiment · {newsLoading ? "Loading" : currentNews?.error ? "Unavailable"
         : verdict.sentiment.available ? verdict.sentiment.bias : "Not loaded / stale / insufficient"}</summary>
       <p className="mt-2">GNews English headlines from India-based sources in the last 72 hours; not full articles, social sentiment or complete coverage. AI classifies company relevance and headline tone. Fetching uses news/model quota and runs only on request.</p>
-      <button type="button" className="secondary-button mt-2 px-2 py-1.5 text-xs"
+      <Button type="button" className="secondary-button mt-2 px-2 py-1.5 text-xs"
         disabled={newsLoading || !data || newsSegment !== "CASH"}
         onClick={() => {
           if (data) { setNewsSelection({ symbol: data.symbol, exchange: data.exchange }); setNewsRevision((value) => value + 1); }
-        }}>{newsLoading ? "Loading sentiment..." : "Fetch / refresh news sentiment"}</button>
+        }}>{newsLoading ? "Loading sentiment..." : "Fetch / refresh news sentiment"}</Button>
       {newsSegment !== "CASH" && <p className="mt-2 text-warning">News integration currently supports verified CASH equities only, not contract-premium sentiment.</p>}
       {currentNews?.error && <p role="alert" className="mt-2 text-negative">{currentNews.error}</p>}
       {!verdict.sentiment.available && <p className="mt-2 text-warning">{verdict.sentiment.reason}</p>}
@@ -191,18 +193,16 @@ export function PriceActionConfluence({ data, mode, loading, error, onSessionExp
       <summary className="cursor-pointer">Choose / refresh sector-index benchmark{currentBenchmark?.error || currentList?.error
         ? " · Unavailable" : selected && !currentBenchmark ? " · Loading" : ""}</summary>
       <p className="mt-2">Choose a verified NSE index representing this stock&apos;s sector. Sector membership is not auto-detected; a broad index is only a market proxy.</p>
-      <button type="button" className="secondary-button mt-2 px-2 py-1.5 text-xs" disabled={listRevision > 0 && !currentList}
-        onClick={() => setListRevision((value) => value + 1)}>{listRevision > 0 && !currentList ? "Loading indices..." : "Load / refresh NSE index list"}</button>
+      <Button type="button" className="secondary-button mt-2 px-2 py-1.5 text-xs" disabled={listRevision > 0 && !currentList}
+        onClick={() => setListRevision((value) => value + 1)}>{listRevision > 0 && !currentList ? "Loading indices..." : "Load / refresh NSE index list"}</Button>
       {currentList?.error && <p role="alert" className="mt-2 text-negative">{currentList.error}</p>}
-      {currentList?.indices && <label className="mt-2 block">Sector benchmark (NSE)
-        <select className="field mt-1 w-full" aria-label="Sector benchmark (NSE)" value={selected} onChange={(event) => {
-          setSelected(event.target.value); setBenchmarkRevision(0);
-        }}><option value="">Not selected</option>{currentList.indices.map((index) =>
-          <option key={index.tradingSymbol} value={index.tradingSymbol}>{index.tradingSymbol}{index.name ? ` · ${index.name}` : ""}</option>)}</select>
-      </label>}
+      {currentList?.indices && <SelectField triggerClassName="field mt-1 w-full" aria-label="Sector benchmark (NSE)" value={selected} onChange={(value) => {
+          setSelected(value); setBenchmarkRevision(0);
+        }} label="Sector benchmark (NSE)" className="mt-2 block"><SelectItem id="" textValue="Not selected">Not selected</SelectItem>{currentList.indices.map((index) =>
+          <SelectItem id={String(index.tradingSymbol)} textValue={String((index.tradingSymbol) + (index.name ? ` · ${index.name}` : ""))} key={index.tradingSymbol}>{index.tradingSymbol}{index.name ? ` · ${index.name}` : ""}</SelectItem>)}</SelectField>}
       {currentList?.indices?.length === 0 && <p role="status" className="mt-2 text-warning">The catalogue returned no NSE index instruments.</p>}
-      {selected && <button type="button" className="secondary-button mt-2 px-2 py-1.5 text-xs" disabled={!currentBenchmark}
-        onClick={() => setBenchmarkRevision((value) => value + 1)}>{currentBenchmark ? "Refresh benchmark quote" : "Loading benchmark..."}</button>}
+      {selected && <Button type="button" className="secondary-button mt-2 px-2 py-1.5 text-xs" disabled={!currentBenchmark}
+        onClick={() => setBenchmarkRevision((value) => value + 1)}>{currentBenchmark ? "Refresh benchmark quote" : "Loading benchmark..."}</Button>}
       {currentBenchmark?.error && <p role="alert" className="mt-2 text-negative">{currentBenchmark.error}</p>}
     </details>
   </section>;
