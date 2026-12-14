@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { instrumentSearchResponseSchema } from "../../lib/groww/instrument-schemas";
-import type { FnoInstrument } from "../../lib/groww/instrument-schemas";
+import { instrumentSearchResponseSchema } from "../../lib/broker/instrument-schemas";
+import type { FnoInstrument } from "../../lib/broker/instrument-schemas";
 import { money } from "./format";
 import { IndexOptionGuide } from "./index-option-guide";
+import { OptionOpportunities } from "./option-opportunities";
 
 export function FnoContractPicker({ exchange, selected, onSelect, onSessionExpired, compact = false }: {
   exchange: "NSE" | "BSE";
@@ -21,7 +22,7 @@ export function FnoContractPicker({ exchange, selected, onSelect, onSessionExpir
   const [guideOpen, setGuideOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [filters, setFilters] = useState({ q: selected?.tradingSymbol ?? "", type: "ALL", expiry: "", strike: "", page: 1 });
-  const selectedSymbol = selected?.growwSymbol ?? null;
+  const selectedSymbol = selected?.brokerSymbol ?? null;
   const [selectionSource, setSelectionSource] = useState(selectedSymbol);
   if (selectionSource !== selectedSymbol) {
     setSelectionSource(selectedSymbol);
@@ -56,12 +57,12 @@ export function FnoContractPicker({ exchange, selected, onSelect, onSessionExpir
         const query = new URLSearchParams({
           q, exchange, segment: "FNO", type: filters.type, expiry: filters.expiry, strike: filters.strike, page: String(filters.page),
         });
-        const response = await fetch(`/api/groww/instruments?${query}`, { cache: "no-store", signal: controller.signal });
+        const response = await fetch(`/api/kite/instruments?${query}`, { cache: "no-store", signal: controller.signal });
         if (controller.signal.aborted) return;
         if (response.status === 401) { onSessionExpired(); return; }
         const body: unknown = await response.json();
         if (!response.ok) throw new Error(body && typeof body === "object" && "error" in body && typeof body.error === "string"
-          ? body.error : "Unable to search Groww F&O contracts.");
+          ? body.error : "Unable to search Kite F&O contracts.");
         const data = instrumentSearchResponseSchema.parse(body);
         if (data.page !== filters.page || data.instruments.some((item) => item.exchange !== exchange)) {
           throw new Error("The contract search did not match your exchange or page. Retry search.");
@@ -89,7 +90,7 @@ export function FnoContractPicker({ exchange, selected, onSelect, onSessionExpir
     const instrument = matches?.[index];
     if (!instrument) return;
     setFilters((current) => ({ ...current, q: instrument.tradingSymbol, page: 1 }));
-    setSelectionSource(instrument.growwSymbol);
+    setSelectionSource(instrument.brokerSymbol);
     setOpen(false);
     setGuideOpen(false);
     setActive(0);
@@ -99,7 +100,8 @@ export function FnoContractPicker({ exchange, selected, onSelect, onSessionExpir
   return (
     <div className="field-label min-w-0 flex-1 sm:max-w-md"
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-      <div ref={guide} className={compact ? "relative float-right" : "relative mb-3"}
+      <div className={compact ? "relative float-right flex flex-wrap justify-end gap-2" : "relative mb-3 flex flex-wrap gap-2"}>
+      <div ref={guide} className="min-w-0 flex-1"
         onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setGuideOpen(false); }}
         onKeyDown={event => {
           if (event.key === "Escape" && guideOpen) {
@@ -113,6 +115,12 @@ export function FnoContractPicker({ exchange, selected, onSelect, onSessionExpir
           setFilters({ q: instrument?.tradingSymbol ?? "", type: "ALL", expiry: "", strike: "", page: 1 });
           setOpen(false); setActive(0); onSelect(instrument);
         }} /></div>}
+      </div>
+      <OptionOpportunities exchange={exchange} onSessionExpired={onSessionExpired} onSelect={instrument => {
+        setFilters({ q: instrument.tradingSymbol, type: "ALL", expiry: "", strike: "", page: 1 });
+        setSelectionSource(instrument.brokerSymbol);
+        setOpen(false); setGuideOpen(false); setActive(0); onSelect(instrument);
+      }} />
       </div>
       <label htmlFor={id}>{compact ? "Contract" : "Selected contract"}</label>
       <div className="relative mt-2">
@@ -140,11 +148,11 @@ export function FnoContractPicker({ exchange, selected, onSelect, onSessionExpir
             <label className="field-label min-w-0">Expiry (optional)<input aria-label="Contract expiry" type="date" className="field mt-2 w-full min-w-0" value={filters.expiry} onChange={(event) => change("expiry", event.target.value)} /></label>
             <label className="field-label min-w-0">Strike (optional)<input aria-label="Option strike" type="number" min="0.01" step="any" className="field mt-2 w-full min-w-0" value={filters.strike} onChange={(event) => change("strike", event.target.value)} /></label>
           </div>
-          {loading && <p role="status" className="mt-3 text-xs text-muted">Searching Groww&apos;s instrument catalog...</p>}
+          {loading && <p role="status" className="mt-3 text-xs text-muted">Searching Kite&apos;s instrument catalog...</p>}
           {current?.error && <div className="mt-3"><p role="alert" className="text-xs text-negative">{current.error}</p><button type="button" className="secondary-button mt-2 text-xs" onClick={() => setRevision((value) => value + 1)}>Retry contract search</button></div>}
           {current?.data && <p role="status" className="my-3 text-xs text-muted">{current.data.total} matching contracts · page {current.data.page}</p>}
           <ul id={`${id}-list`} ref={list} role="listbox" aria-label="Matching contracts" className="mt-2 max-h-64 overflow-y-auto">
-            {matches?.map((instrument, index) => <li key={instrument.growwSymbol} id={`${id}-option-${index}`}
+            {matches?.map((instrument, index) => <li key={instrument.brokerSymbol} id={`${id}-option-${index}`}
               role="option" aria-selected={activeIndex === index}
               className={`cursor-pointer rounded-lg p-3 text-xs ${activeIndex === index ? "bg-accent/10" : "hover:bg-inset"}`}
               onPointerDown={(event) => event.preventDefault()} onPointerMove={() => setActive(index)} onClick={() => select(index)}>

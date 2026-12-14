@@ -1,4 +1,4 @@
-import { loadMarketAnalysis } from "../groww/analysis.ts";
+import { loadMarketAnalysis } from "../broker/analysis.ts";
 import { calculateEntryTiming } from "../market/entry-timing.ts";
 import { calculateIndicators } from "../market/indicators.ts";
 import { closedSessionCandles } from "../market/closed-candles.ts";
@@ -7,7 +7,7 @@ import { PaperTradingError } from "../market/paper-trading.ts";
 import { assessMarketDepth, calculatePriceActionConfluence } from "../market/price-action-confluence.ts";
 import { calculateTechnicalVerdict } from "../market/technical-verdict.ts";
 import { paperSegment } from "../market/paper-instruments.ts";
-import { getFnoInstruments } from "../groww/instruments.ts";
+import { getFnoInstruments } from "../broker/instruments.ts";
 
 type Selection = { symbol: string; exchange: "NSE" | "BSE"; product: "MIS" | "CNC" | "NRML"; segment?: "CASH" | "FNO" };
 
@@ -28,7 +28,7 @@ export const paperSignalChecks = {
     const requestStartedAt = Date.now();
     let loaded: Awaited<ReturnType<typeof loadMarketAnalysis>>;
     try {
-      const contract = paperSegment(selection) === "FNO" ? (await getFnoInstruments(signal))
+      const contract = paperSegment(selection) === "FNO" ? (await getFnoInstruments(signal, token))
         .find(item => item.tradingSymbol === selection.symbol && item.exchange === selection.exchange) : undefined;
       if (paperSegment(selection) === "FNO" && !contract) deny(["The exact F&O contract could not be verified."]);
       loaded = await loadMarketAnalysis(token, {

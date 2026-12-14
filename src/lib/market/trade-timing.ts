@@ -46,7 +46,7 @@ export function calculateTradeTiming(analysis: MarketAnalysis, plan: TechnicalVe
     return unavailable("Timing needs an open regular session and a fresh same-day quote.");
   }
   if (plan.symbol !== analysis.symbol || plan.exchange !== analysis.exchange ||
-    plan.segment !== (analysis.segment ?? "CASH") || plan.instrument?.growwSymbol !== analysis.instrument?.growwSymbol) {
+    plan.segment !== (analysis.segment ?? "CASH") || plan.instrument?.brokerSymbol !== analysis.instrument?.brokerSymbol) {
     return unavailable("Timing history must match the selected instrument and timeframe.");
   }
   const step = intervals[analysis.interval] * minute;

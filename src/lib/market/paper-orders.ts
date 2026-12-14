@@ -5,7 +5,7 @@ import type { PaperAccount, PaperInstruction, PaperLivePrice, PaperQuote } from 
 import { regularMarketSession } from "./market-session.ts";
 import { paperEstimatedFees } from "./paper-costs.ts";
 import { paperContractError, paperPriceKey, paperSegment } from "./paper-instruments.ts";
-import type { FnoInstrument } from "../groww/instrument-schemas.ts";
+import type { FnoInstrument } from "../broker/instrument-schemas.ts";
 
 const cents = (value: number) => Math.round(value * 100);
 const findPosition = (account: PaperAccount, order: Pick<PaperOrder, "symbol" | "exchange" | "product" | "segment">) =>
@@ -167,7 +167,10 @@ export function processPaperOrders(account: PaperAccount, quote: PaperQuote | nu
         ...(order.kind !== "BRACKET" ? { limitPrice: order.limitPrice! / 100 } : {}),
       });
       if (order.intent === "OPEN") options.approveEntry?.(released, filled, order, filled.fills.at(-1)!.price / 100);
-      next = filled;
+      next = paperAccountSchema.parse({
+        ...filled, orders: filled.orders.map(item => item.id === order.id
+          ? { ...item, fillPrice: filled.fills.at(-1)!.price } : item),
+      });
     } catch (error) {
       if (!(error instanceof PaperTradingError)) throw error;
       next = paperAccountSchema.parse({ ...released, orders: released.orders.map((item) => item.id === order.id
@@ -194,4 +197,15 @@ export function nextPaperProcessing(account: PaperAccount, prices: Record<string
     }
   }
   return null;
+}
+
+export function paperProcessingAttemptKey(account: PaperAccount, instruction: PaperInstruction, prices: Record<string, PaperLivePrice>) {
+  const tick = instruction.type === "PROCESS" && instruction.quoteProof ? prices[paperPriceKey(instruction)] : undefined;
+  return JSON.stringify([
+    instruction,
+    account.orders.filter(activePaperOrder).map(item => [item.id, item.status]),
+    account.positions.map(item => [positionKey(item), item.quantity, item.openedAt]),
+    // A REST recheck can miss a streaming crossing; a new observation must allow another attempt.
+    tick ? [tick.price, tick.tradeTime, tick.observedAt] : null,
+  ]);
 }

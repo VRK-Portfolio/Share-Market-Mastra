@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { stockSymbolSchema } from "../groww/instrument-schemas.ts";
+import { stockSymbolSchema } from "../broker/instrument-schemas.ts";
 import { intradayEntryCutoff, regularMarketSession } from "./market-session.ts";
 import { activePaperOrder, paperOrderRequestSchema, paperOrderSchema, paperProtectionSchema } from "./paper-order-schemas.ts";
 import type { PaperProtection } from "./paper-order-schemas.ts";
 import { paperCharges, paperChargesSchema, paperCostModel, paperExecutionPrice } from "./paper-costs.ts";
 import { paperContractError, paperContractFields, paperIdentityFields, paperPriceKey, paperSegment, validPaperInstrument, validPaperProduct } from "./paper-instruments.ts";
-import type { FnoInstrument } from "../groww/instrument-schemas.ts";
+import type { FnoInstrument } from "../broker/instrument-schemas.ts";
 
 export const paperStorageKey = "trade-terminal:paper-account:v1";
 const integer = z.number().safe();
@@ -60,14 +60,14 @@ export const paperCommandSchema = z.discriminatedUnion("type", [
   z.object({ ...commandFields, type: z.literal("RESET"), confirmed: z.literal(true) }).strict(),
   z.object({
     ...commandFields, ...paperIdentityFields, type: z.literal("TRADE"), side: z.enum(["BUY", "SELL"]), quantity: positiveInteger,
-    quoteProof: z.string().min(1).max(2048).optional(),
+    quoteProof: z.literal("kite:verify-rest").optional(),
     protection: paperProtectionSchema.optional(),
   }).strict(),
   z.object({ ...commandFields, type: z.literal("PLACE"), order: paperOrderRequestSchema }).strict(),
   z.object({ ...commandFields, type: z.literal("CANCEL"), orderId: z.uuid() }).strict(),
   z.object({ ...commandFields, type: z.literal("PROCESS"), symbol: stockSymbolSchema, exchange: z.enum(["NSE", "BSE"]),
     segment: z.enum(["CASH", "FNO"]).optional(),
-    quoteProof: z.string().min(1).max(2048).optional() }).strict(),
+    quoteProof: z.literal("kite:verify-rest").optional() }).strict(),
 ]).refine(command => command.type !== "TRADE" || validPaperProduct(command), "Use CASH MIS/CNC or F&O MIS/NRML.");
 export type PaperCommand = z.infer<typeof paperCommandSchema>;
 type Instruction<T> = T extends unknown ? Omit<T, keyof typeof commandFields> : never;
@@ -76,11 +76,11 @@ export type PaperSnapshot = z.infer<typeof paperSnapshotSchema>;
 export type PaperPosition = z.infer<typeof positionSchema>;
 export type PaperQuote = {
   symbol: string; exchange: "NSE" | "BSE"; product: "MIS" | "CNC" | "NRML"; instrument?: FnoInstrument;
-  segment: "CASH" | "FNO"; price: number; tradeTime: number | null; quoteProof?: string;
+  segment: "CASH" | "FNO"; price: number; tradeTime: number | null; quoteProof?: "kite:verify-rest";
 };
 export type PaperLivePrice = {
   symbol: string; exchange: "NSE" | "BSE"; segment: "CASH" | "FNO";
-  price: number; tradeTime: number; receivedAt: string; observedAt: number; paperQuoteProof?: string;
+  price: number; tradeTime: number; receivedAt: string; observedAt: number; paperQuoteProof?: "kite:verify-rest";
 };
 
 export function positionKey(value: Pick<PaperPosition, "symbol" | "exchange" | "product" | "segment">) {

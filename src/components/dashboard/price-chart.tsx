@@ -68,7 +68,7 @@ export function PriceChart({ data, interval, onInterval }: {
           {hovered && candles.includes(hovered) && <line x1={x(candles.indexOf(hovered))} x2={x(candles.indexOf(hovered))} y1={top} y2={height - bottom} stroke="var(--muted)" strokeDasharray="3 3" pointerEvents="none" />}
         </svg>
       </div>
-      <div className="flex flex-wrap justify-between gap-2 border-t border-line px-4 py-2 text-[10px] text-muted"><span>IST · Volume below price{missingVolumes ? ` · ${missingVolumes} volume bars unavailable` : ""}</span><span>Groww candle snapshot</span></div>
+      <div className="flex flex-wrap justify-between gap-2 border-t border-line px-4 py-2 text-[10px] text-muted"><span>IST · Volume below price{missingVolumes ? ` · ${missingVolumes} volume bars unavailable` : ""}</span><span>Kite candle snapshot</span></div>
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import type { FeedSelection, LiveTick } from "../groww/live-schemas.ts";
+import type { FeedSelection, LiveTick } from "../broker/live-schemas.ts";
 
 export type ObservedPrice = LiveTick & { observedAt: number };
 export const livePriceKey = ({ exchange, segment, symbol }: FeedSelection) => `${exchange}:${segment}:${symbol}`;

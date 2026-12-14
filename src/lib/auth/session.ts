@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { paperDatabase } from "../paper/database.ts";
-import { terminalUsers, type TerminalUser } from "./users.ts";
+import { terminalEmailSchema, terminalUsers, type TerminalUser } from "./users.ts";
 
 export const terminalCookieName = "terminal-session";
 export const terminalSessionMs = 8 * 60 * 60_000;
@@ -8,6 +8,17 @@ export const authResponseHeaders = { "Cache-Control": "no-store, private" };
 type SessionRecord = { _id: string; userId: string; version: string; expiresAt: Date };
 type AttemptRecord = { _id: string; attempts: number; expiresAt: Date };
 
+export function terminalLoginConfiguration() {
+  const mode = process.env.TERMINAL_LOGIN_MODE ?? "password";
+  if (mode === "password") return { mode } as const;
+  if (mode !== "kite") throw new Error("TERMINAL_LOGIN_MODE must be password or kite.");
+  const userId = process.env.TERMINAL_KITE_USER_ID?.trim();
+  const email = terminalEmailSchema.safeParse(process.env.TERMINAL_KITE_USER_EMAIL);
+  if (!userId || !/^[A-Za-z0-9]{1,32}$/.test(userId) || !email.success) {
+    throw new Error("Configure TERMINAL_KITE_USER_ID and TERMINAL_KITE_USER_EMAIL for Kite-only login.");
+  }
+  return { mode, userId, email: email.data } as const;
+}
 export function terminalConfiguration() {
   const secret = process.env.TERMINAL_SESSION_SECRET;
   if (!secret || secret.length < 32) {
@@ -17,8 +28,10 @@ export function terminalConfiguration() {
   return { secret, version };
 }
 export function terminalUserVersion(user: TerminalUser) {
+  const login = terminalLoginConfiguration();
+  const identity = login.mode === "kite" ? `\0kite\0${login.userId}\0${login.email}` : "";
   return createHmac("sha256", terminalConfiguration().secret)
-    .update(`${user._id.toHexString()}\0${user.email}\0${user.passwordHash}`).digest("hex");
+    .update(`${user._id.toHexString()}\0${user.email}\0${user.passwordHash}${identity}`).digest("hex");
 }
 function tokenHash(token: string) { return createHash("sha256").update(token).digest("hex"); }
 function cookieToken(request: Request) {
@@ -76,8 +89,8 @@ export async function revokeTerminalSession(request: Request) {
   if (token) await terminalAuthStore.remove(token);
 }
 export function authFailure() {
-  console.error("Terminal authentication is unavailable. Check administrator configuration and MongoDB connectivity.");
-  return Response.json({ error: "Terminal login is unavailable. Check server administrator configuration and MongoDB connectivity." }, {
+  console.error("Terminal authentication is unavailable. Check terminal login configuration and MongoDB connectivity.");
+  return Response.json({ error: "Terminal login is unavailable. Check server terminal login configuration and MongoDB connectivity." }, {
     status: 503, headers: authResponseHeaders,
   });
 }

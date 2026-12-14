@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { stockSymbolSchema } from "../groww/instrument-schemas.ts";
+import { migrateInstrumentIdentity, stockSymbolSchema } from "../broker/instrument-schemas.ts";
 import { calculateTechnicalVerdict } from "./technical-verdict.ts";
 import type { ShortTermScenarios } from "./short-term-scenarios.ts";
 import type { MarketAnalysis } from "./types.ts";
@@ -10,7 +10,7 @@ const instrumentFields = {
   symbol: stockSymbolSchema,
   exchange: z.enum(["NSE", "BSE"]),
   segment: z.enum(["CASH", "FNO"]),
-  growwSymbol: z.string().min(1).nullable(),
+  brokerSymbol: z.string().min(1).nullable(),
 };
 const completionSchema = z.object({
   reason: z.enum(["TIME", "PRICE"]),
@@ -22,7 +22,7 @@ const completionSchema = z.object({
   ? value.price === null && value.boundary === null && value.tradeTime === null
   : value.price !== null && value.boundary !== null && value.tradeTime !== null,
 "Completion details must match the notification reason.");
-export const scenarioAlertSchema = z.object({
+export const scenarioAlertSchema = z.preprocess(migrateInstrumentIdentity, z.object({
   ...instrumentFields,
   id: z.uuid(),
   minutes: z.union([z.literal(15), z.literal(30)]),
@@ -37,24 +37,24 @@ export const scenarioAlertSchema = z.object({
   completion: completionSchema.nullable(),
   acknowledged: z.boolean(),
 }).refine((alert) =>
-  (alert.segment === "CASH" ? alert.growwSymbol === null : alert.growwSymbol !== null) &&
+  (alert.segment === "CASH" ? alert.brokerSymbol === null : alert.brokerSymbol !== null) &&
   alert.lowerPrice < alert.referencePrice && alert.referencePrice < alert.upperPrice &&
   Date.parse(alert.endsAt) > Date.parse(alert.createdAt) &&
   Date.parse(alert.endsAt) <= Date.parse(alert.createdAt) + alert.minutes * 60_000 &&
   Date.parse(alert.snapshotAt) <= Date.parse(alert.createdAt) + 5000 &&
   (alert.completion !== null || !alert.acknowledged),
-"Saved alert identity, bounds and timestamps must be consistent.");
+"Saved alert identity, bounds and timestamps must be consistent."));
 const storedAlertsSchema = z.object({ version: z.literal(1), alerts: z.array(scenarioAlertSchema) })
   .refine((value) => new Set(value.alerts.map((alert) => alert.id)).size === value.alerts.length,
     "Saved alert IDs must be unique.");
 export type ScenarioAlert = z.infer<typeof scenarioAlertSchema>;
-export type ScenarioInstrument = Pick<ScenarioAlert, "symbol" | "exchange" | "segment" | "growwSymbol">;
+export type ScenarioInstrument = Pick<ScenarioAlert, "symbol" | "exchange" | "segment" | "brokerSymbol">;
 export type ScenarioPriceObservation = ScenarioInstrument & { price: number; tradeTime: number };
 
 export function scenarioInstrument(analysis: MarketAnalysis): ScenarioInstrument {
   return {
     symbol: analysis.symbol, exchange: analysis.exchange, segment: analysis.segment ?? "CASH",
-    growwSymbol: analysis.instrument?.growwSymbol ?? null,
+    brokerSymbol: analysis.instrument?.brokerSymbol ?? null,
   };
 }
 
@@ -80,7 +80,7 @@ export function createScenarioAlerts(
 }
 
 function sameInstrument(a: ScenarioInstrument, b: ScenarioInstrument) {
-  return a.symbol === b.symbol && a.exchange === b.exchange && a.segment === b.segment && a.growwSymbol === b.growwSymbol;
+  return a.symbol === b.symbol && a.exchange === b.exchange && a.segment === b.segment && a.brokerSymbol === b.brokerSymbol;
 }
 
 export function mergeScenarioAlerts(existing: ScenarioAlert[], candidates: ScenarioAlert[]): ScenarioAlert[] {

@@ -5,9 +5,10 @@ import {
   paperQuoteError, paperRequiredMargin, readPaperAccount,
 } from "../src/lib/market/paper-trading.ts";
 import {
-  cancelPaperOrder, nextPaperProcessing, paperDefaultProtection, placePaperOrder, processPaperOrders, protectPaperPosition,
+  cancelPaperOrder, nextPaperProcessing, paperDefaultProtection, paperProcessingAttemptKey, placePaperOrder, processPaperOrders, protectPaperPosition,
 } from "../src/lib/market/paper-orders.ts";
 import { paperTradeHistory } from "../src/lib/market/paper-history.ts";
+import { paperExecutionPrice } from "../src/lib/market/paper-costs.ts";
 
 const now = Date.parse("2026-11-17T10:30:00+05:30");
 const quote = { symbol: "ADANIPORTS", exchange: "NSE", segment: "CASH", product: "MIS", price: 100, tradeTime: now };
@@ -91,6 +92,67 @@ test("target/stop protection exits once at actual gap prices and resizes after a
   assert.equal(process(short, 89).realized, 4400);
 });
 
+test("target and stop crossings retry on new price observations after a REST recheck leaves protection pending", () => {
+  for (const [side, crossedPrice, reason] of [
+    ["BUY", 111, "TARGET"], ["BUY", 89, "STOP_LOSS"],
+    ["SELL", 89, "TARGET"], ["SELL", 111, "STOP_LOSS"],
+  ]) {
+    const opened = fill(newPaperAccount(), side, 10);
+    const account = protectPaperPosition(opened, quote, side === "BUY"
+      ? { targetPrice: 110, stopPrice: 90 } : { targetPrice: 90, stopPrice: 110 }, now);
+    const tick = { ...quote, price: crossedPrice, observedAt: now, receivedAt: new Date(now).toISOString(),
+      paperQuoteProof: "kite:verify-rest" };
+    const prices = { "NSE:ADANIPORTS": tick };
+    const instruction = nextPaperProcessing(account, prices, now);
+    assert.ok(instruction);
+    const attempted = paperProcessingAttemptKey(account, instruction, prices);
+    const unfilled = process(account, 100);
+    assert.equal(unfilled.orders[0].status, "PENDING");
+    assert.equal(unfilled.fills.length, 1);
+    assert.equal(paperProcessingAttemptKey(unfilled, instruction, prices), attempted, "An unchanged observation must not poll again");
+    const unrelated = { ...prices, "NSE:OTHER": { ...tick, symbol: "OTHER", observedAt: now + 1 } };
+    assert.equal(paperProcessingAttemptKey(unfilled, instruction, unrelated), attempted);
+    for (const change of [{ price: crossedPrice + 0.01 }, { tradeTime: now + 1 }, { observedAt: now + 1 }]) {
+      assert.notEqual(paperProcessingAttemptKey(unfilled, instruction, {
+        "NSE:ADANIPORTS": { ...tick, ...change },
+      }), attempted, "A new relevant observation must allow a retry");
+    }
+    const nextPrices = { "NSE:ADANIPORTS": { ...tick, observedAt: now + 1000, tradeTime: now + 1000,
+      receivedAt: new Date(now + 1000).toISOString() } };
+    const retry = nextPaperProcessing(unfilled, nextPrices, now + 1000);
+    assert.ok(retry);
+    assert.notEqual(paperProcessingAttemptKey(unfilled, retry, nextPrices), attempted);
+    const closed = process(unfilled, crossedPrice, now + 1000);
+    assert.equal(closed.positions.length, 0);
+    assert.equal(closed.fills.at(-1).reason, reason);
+    assert.equal(nextPaperProcessing(closed, nextPrices, now + 1000), null);
+    assert.equal(process(closed, side === "BUY" ? 85 : 115, now + 2000).fills.length, 2);
+  }
+});
+
+test("target and stop order history records the actual slipped fill for long exits and short covers", () => {
+  for (const [side, price, reason] of [
+    ["BUY", 110, "TARGET"], ["BUY", 90, "STOP_LOSS"],
+    ["SELL", 90, "TARGET"], ["SELL", 110, "STOP_LOSS"],
+  ]) {
+    const opened = fill(newPaperAccount(), side, 10);
+    const account = protectPaperPosition(opened, quote, side === "BUY"
+      ? { targetPrice: 110, stopPrice: 90 } : { targetPrice: 90, stopPrice: 110 }, now);
+    const closed = processPaperOrders(account, { ...quote, price }, now, { costAware: true });
+    const exit = closed.fills.at(-1);
+    const order = closed.orders[0];
+    assert.equal(exit.reason, reason);
+    assert.equal(exit.price, Math.round(paperExecutionPrice(price, side === "BUY" ? "SELL" : "BUY") * 100));
+    assert.notEqual(exit.price, Math.round(price * 100));
+    assert.equal(order.fillPrice, exit.price);
+    assert.equal(order.status, "FILLED");
+    assert.equal(exit.id, order.id);
+    assert.ok(exit.fees > 0);
+    assert.equal(closed.cash, closed.initialBalance + closed.realized);
+    assert.equal(closed.positions.length, 0);
+  }
+});
+
 test("entry limits attach linked exits after filling and reject unaffordable short gaps with reservation released", () => {
   const pending = placePaperOrder(newPaperAccount(), { ...limit, protection: { targetPrice: 110, stopPrice: 90 } }, now);
   const filled = process(pending, 99);
@@ -143,7 +205,7 @@ test("pending exits remain available with negative cash, but new entry reservati
 test("automation requests are emitted only for relevant fresh triggers, expiry or square-off", () => {
   const account = placePaperOrder(newPaperAccount(), limit, now);
   const tick = { symbol: "ADANIPORTS", exchange: "NSE", segment: "CASH", price: 101, tradeTime: now,
-    receivedAt: new Date(now).toISOString(), observedAt: now, paperQuoteProof: "signed-test-proof" };
+    receivedAt: new Date(now).toISOString(), observedAt: now, paperQuoteProof: "kite:verify-rest" };
   assert.equal(nextPaperProcessing(account, { "NSE:ADANIPORTS": tick }, now), null);
   assert.equal(nextPaperProcessing(account, { "NSE:ADANIPORTS": { ...tick, price: 99 } }, now).type, "PROCESS");
   assert.equal(nextPaperProcessing(account, { "NSE:ADANIPORTS": { ...tick, price: 99 } }, now + 60_001), null);

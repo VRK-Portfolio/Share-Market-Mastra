@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { marketAnalysisSchema } from "../groww/market-schemas.ts";
+import { marketAnalysisSchema } from "../broker/market-schemas.ts";
 import { paperIdentityFields, paperSegment, validPaperProduct } from "./paper-instruments.ts";
 import { closedSessionCandles } from "./closed-candles.ts";
 import { calculateIndicators } from "./indicators.ts";
@@ -64,7 +64,7 @@ function assessFrame(entry: PaperFill, history: PaperEntryHistory, interval: Fra
   const unavailable = (reason: string): Frame =>
     ({ ...base, verdict: "UNAVAILABLE", reasons: [reason], metrics: null });
   if (history.omittedCandles) {
-    return unavailable(`Groww omitted OHLC data for ${history.omittedCandles} completed pre-entry candle(s). History is incomplete.`);
+    return unavailable(`Kite omitted OHLC data for ${history.omittedCandles} completed pre-entry candle(s). History is incomplete.`);
   }
   if (candles.some((bar, index) =>
     [bar.open, bar.high, bar.low, bar.close].some(price => !Number.isFinite(price) || price <= 0) ||

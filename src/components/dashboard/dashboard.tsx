@@ -3,12 +3,12 @@
 import { useCallback, useState } from "react";
 import { Header } from "./header";
 import { Icon } from "./icons";
-import { GrowwPortfolio } from "./groww-portfolio";
+import { KitePortfolio } from "./kite-portfolio";
 import { LiveStockAnalysis } from "./live-stock-analysis";
 import { PaperTrading } from "./paper-trading";
 import type { MarketSegment } from "../../lib/market/types";
 import type { AnalysisLink } from "../../lib/market/analysis-link";
-import type { FnoInstrument } from "../../lib/groww/instrument-schemas";
+import type { FnoInstrument } from "../../lib/broker/instrument-schemas";
 import type { PaperSelection } from "./paper-order-form";
 
 export function Dashboard({ terminalExpiresAt, segment = "CASH", initialSelection, initialSelectionError }: {
@@ -40,17 +40,17 @@ export function Dashboard({ terminalExpiresAt, segment = "CASH", initialSelectio
         <div className="flex flex-wrap items-end justify-between gap-3 pb-1">
           <h1 className="text-base font-semibold tracking-tight">{segment === "FNO" ? "Futures & options" : "Trading workspace"}</h1>
         </div>
-        {sessionExpired && <p role="alert" className="rounded-xl border border-negative/25 bg-negative/5 px-5 py-3 text-sm text-negative">Your Groww session has expired. Connect again to reload your portfolio and market data.</p>}
+        {sessionExpired && <p role="alert" className="rounded-xl border border-negative/25 bg-negative/5 px-5 py-3 text-sm text-negative">Your Kite session has expired. Connect again to reload your portfolio and market data.</p>}
         {initialSelectionError && <p role="alert" className="text-sm text-negative">{initialSelectionError}</p>}
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
         <div className="min-w-0">{connected
           ? <LiveStockAnalysis key={`${segment}:${initialSelection?.symbol ?? ""}:${initialSelection?.exchange ?? ""}:${initialSelection?.mode ?? ""}`}
             segment={segment} initialSelection={initialSelection} onSessionExpired={onSessionExpired}
             onFnoSelectionChange={onFnoSelectionChange} />
-          : <section className="panel p-6" aria-label={segment === "FNO" ? "Contract search" : "Stock search"}><h2 className="text-lg font-semibold">Connect Groww to select a {segment === "FNO" ? "contract" : "stock"}.</h2></section>}</div>
-        <GrowwPortfolio connected={connected} onSessionExpired={onSessionExpired} />
+          : <section className="panel p-6" aria-label={segment === "FNO" ? "Contract search" : "Stock search"}><h2 className="text-lg font-semibold">Connect Kite to select a {segment === "FNO" ? "contract" : "stock"}.</h2></section>}</div>
+        <KitePortfolio connected={connected} onSessionExpired={onSessionExpired} />
         </div>
-        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-[10px] text-muted"><p className="flex items-center gap-1.5"><Icon name="bolt" className="size-3 text-accent" /><span className="font-medium text-foreground">TradeTerminal</span><span className="mx-1">/</span>Groww portfolio &amp; market data</p><p>Groww snapshots · technicalindicators · Not investment advice</p></footer>
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-[10px] text-muted"><p className="flex items-center gap-1.5"><Icon name="bolt" className="size-3 text-accent" /><span className="font-medium text-foreground">TradeTerminal</span><span className="mx-1">/</span>Kite portfolio &amp; market data</p><p>Kite snapshots · technicalindicators · Not investment advice</p></footer>
       </main>
       <PaperTrading key={`${segment}:${connected ? "paper-connected" : "paper-disconnected"}`}
         connected={connected} segment={segment} onSessionExpired={onSessionExpired}

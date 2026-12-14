@@ -6,15 +6,41 @@ import { nextPaperProcessing, placePaperOrder, processPaperOrders } from "../src
 import { paperTradeHistory } from "../src/lib/market/paper-history.ts";
 import { assertPaperEntryRisk, paperExitSuggestion, paperRiskReport } from "../src/lib/market/paper-risk.ts";
 import { paperPriceKey } from "../src/lib/market/paper-instruments.ts";
+import { paperExecutionPrice } from "../src/lib/market/paper-costs.ts";
 
 const now = Date.parse("2026-11-17T11:30:00+05:30");
-const instrument = { exchange: "NSE", tradingSymbol: "TEST99NOVFUT", growwSymbol: "NSE-TEST-23Nov99-FUT",
+const instrument = { exchange: "NSE", tradingSymbol: "TEST99NOVFUT", brokerSymbol: "NSE-TEST-23Nov99-FUT",
   underlying: "TEST", instrumentType: "FUT", expiry: "2099-11-23", strikePrice: null, lotSize: 10, tickSize: 0.05 };
 const quote = (changes = {}) => ({ symbol: instrument.tradingSymbol, exchange: "NSE", product: "MIS", segment: "FNO",
   instrument, price: 100, tradeTime: now, ...changes });
-const tick = q => ({ ...q, receivedAt: new Date(now).toISOString(), observedAt: now, paperQuoteProof: "synthetic-proof" });
+const tick = q => ({ ...q, receivedAt: new Date(now).toISOString(), observedAt: now, paperQuoteProof: "kite:verify-rest" });
 const fill = (account, side = "BUY", quantity = 10, changes = {}, protection = { targetPrice: 110, stopPrice: 99 }) =>
   fillPaperOrder(account, quote(changes), side, quantity, now, randomUUID(), "MARKET", { costAware: true, protection });
+
+test("saved legacy F&O identities load without changing financial history or subsequent fills", () => {
+  const account = fill(newPaperAccount());
+  const legacy = JSON.parse(JSON.stringify(account).replaceAll('"brokerSymbol":', '"growwSymbol":'));
+  const restored = paperAccountSchema.parse(legacy);
+  assert.deepEqual(restored, account);
+  assert.ok(!JSON.stringify(restored).includes('"growwSymbol":'));
+  const command = randomUUID();
+  assert.deepEqual(
+    fillPaperOrder(restored, quote({ price: 105 }), "SELL", 10, now, command, "MARKET", { costAware: true }),
+    fillPaperOrder(account, quote({ price: 105 }), "SELL", 10, now, command, "MARKET", { costAware: true }),
+  );
+});
+
+test("conflicting persisted contract identities fail closed in positions, orders and fills", () => {
+  const account = fill(newPaperAccount());
+  for (const collection of ["positions", "orders", "fills"]) {
+    const saved = structuredClone(account);
+    const contract = saved[collection][0].instrument;
+    contract.growwSymbol = contract.brokerSymbol;
+    assert.deepEqual(paperAccountSchema.parse(saved), account);
+    contract.growwSymbol = "OTHER-CONTRACT";
+    assert.equal(paperAccountSchema.safeParse(saved).success, false);
+  }
+});
 
 test("futures longs and shorts fund full notional in MIS/NRML and P&L multiplies contract units only once", () => {
   for (const product of ["MIS", "NRML"]) for (const side of ["BUY", "SELL"]) {
@@ -111,6 +137,28 @@ test("contract limits reserve full fees and notional, respect price limits and a
   assert.equal(closed.fills[1].segment, "FNO");
   const wrongSegment = processPaperOrders(filled, { ...quote({ price: 110 }), segment: "CASH", instrument: undefined }, now, { costAware: true });
   assert.equal(wrongSegment.positions.length, 1);
+});
+
+test("CE and PE targets and stops execute on premium prices with whole lots, slippage and one linked exit", () => {
+  for (const instrumentType of ["CE", "PE"]) for (const [price, reason] of [[110, "TARGET"], [95, "STOP_LOSS"]]) {
+    const option = { ...instrument, instrumentType, strikePrice: 100, tradingSymbol: `TEST99NOV100${instrumentType}` };
+    const q = quote({ symbol: option.tradingSymbol, instrument: option, product: "NRML" });
+    const opened = fill(newPaperAccount(), "BUY", 20, q);
+    const crossed = { ...q, price };
+    const instruction = nextPaperProcessing(opened, { [paperPriceKey(q)]: tick(crossed) }, now);
+    assert.equal(instruction.segment, "FNO");
+    const closed = processPaperOrders(opened, crossed, now, { costAware: true, tickSize: option.tickSize });
+    const exit = closed.fills.at(-1);
+    assert.equal(exit.reason, reason);
+    assert.equal(exit.side, "SELL");
+    assert.equal(exit.quantity, 20);
+    assert.equal(exit.price, Math.round(paperExecutionPrice(price, "SELL", option.tickSize) * 100));
+    assert.equal(closed.orders[0].fillPrice, exit.price);
+    assert.equal(closed.positions.length, 0);
+    const repeated = processPaperOrders(closed, { ...q, price: reason === "TARGET" ? 95 : 110 }, now, { costAware: true });
+    assert.equal(repeated.fills.length, 2);
+    assert.equal(repeated.cash, closed.cash);
+  }
 });
 
 test("expiry-day NRML square-off uses observed contract prices and never fabricates settlement afterward", () => {

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { growwJson } from "../groww/client.ts";
+import { brokerJson } from "../broker/client.ts";
 
 const profileSchema = z.object({
   status: z.literal("SUCCESS"),
@@ -12,9 +12,9 @@ export async function paperAccountIdentity(token: string, signal: AbortSignal) {
   const tokenHash = createHash("sha256").update(token).digest("hex");
   const cached = owners.get(tokenHash);
   if (cached && cached.expiresAt > Date.now()) return cached.accountId;
-  const raw = await growwJson(new URL("https://api.groww.in/v1/user/detail"), token, "paper account identity", signal);
+  const raw = await brokerJson(new URL("https://broker.internal/profile"), token, "paper account identity", signal);
   const profile = profileSchema.parse(raw);
-  const accountId = createHash("sha256").update(`groww-paper:v1:${profile.payload.vendor_user_id}`).digest("hex");
+  const accountId = createHash("sha256").update(`kite-paper:v1:${profile.payload.vendor_user_id}`).digest("hex");
   if (owners.size >= 200) {
     for (const [key, owner] of owners) if (owner.expiresAt <= Date.now()) owners.delete(key);
     if (owners.size >= 200) owners.delete(owners.keys().next().value!);

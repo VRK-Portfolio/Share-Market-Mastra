@@ -5,7 +5,7 @@ import { calculateTechnicalVerdict } from "../../lib/market/technical-verdict";
 import type { AnalysisMode, MarketAnalysis } from "../../lib/market/types";
 import { decimal, money } from "./format";
 import { OrderReview } from "./order-review";
-import { calculateShortTermScenarios } from "../../lib/market/short-term-scenarios";
+import { ShortTermPriceScenarios } from "./short-term-price-scenarios";
 import { TradeCalculator } from "./trade-calculator";
 import { EntryTiming } from "./entry-timing";
 import { calculateEntryTiming } from "../../lib/market/entry-timing";
@@ -17,7 +17,7 @@ import { TradeTiming } from "./trade-timing";
 import type { PaperReferencePlan } from "./paper-order-form";
 
 export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, forecastLoading, forecastError, onSessionExpired, paper = false,
-  compact = false, historyData, holdingEntryPrice, onReferencePlanChange }: {
+  compact = false, historyData, holdingEntryPrice, onReferencePlanChange, showPriceScenarios = true }: {
   data: MarketAnalysis; mode: AnalysisMode; onSessionExpired: () => void;
   forecastData: MarketAnalysis | null; forecastLoading: boolean; forecastError?: string;
   forecastHistory: FifteenMinuteHistory | null;
@@ -26,6 +26,7 @@ export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, fo
   historyData?: MarketAnalysis;
   holdingEntryPrice?: number;
   onReferencePlanChange?: (plan: PaperReferencePlan) => void;
+  showPriceScenarios?: boolean;
 }) {
   const titleId = useId();
   const Heading = holdingEntryPrice !== undefined ? "h5" : paper ? "h4" : "h2";
@@ -35,7 +36,6 @@ export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, fo
     return () => clearInterval(timer);
   }, []);
   const verdict = calculateTechnicalVerdict(data, mode, now);
-  const scenarios = calculateShortTermScenarios(forecastData, now);
   const bullish = verdict.directionalSignals.filter((item) => item.signal === "BULLISH").length;
   const bearish = verdict.directionalSignals.filter((item) => item.signal === "BEARISH").length;
   const balance = verdict.directionalBalance;
@@ -128,24 +128,7 @@ export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, fo
       <p className="mt-2 text-xs text-muted">Bullish {bullish}/{verdict.directionalSignals.length} · Bearish {bearish}/{verdict.directionalSignals.length}. All checks must agree; these counts are not a profit probability. ATR sizes risk and is not a directional vote.</p>
       <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-muted">{verdict.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
     </details>
-    <details className="workspace-details mt-3" aria-label="Next 15 to 30 minute price scenarios">
-      <summary>15-30m scenarios{forecastError ? " · Unavailable" : forecastLoading ? " · Loading" : !scenarios.available ? " · Unavailable" : ""}</summary>
-      {forecastLoading ? <p role="status" className="mt-3 text-xs text-muted">Loading a dedicated 15-minute snapshot for short-term estimates...</p>
-        : forecastError ? <p role="alert" className="mt-3 text-xs text-negative">15-minute data could not load: {forecastError} No higher-timeframe ATR is substituted.</p>
-          : !scenarios.available ? <p role="status" className="mt-3 text-xs text-muted">Estimate unavailable: {scenarios.reason}</p>
-            : <>
-              <p className="mt-2 text-[11px] text-muted">15-minute bias: {scenarios.bias} · Reference {money(scenarios.referencePrice)} · ATR {money(scenarios.atr)}</p>
-              <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                {scenarios.rows.map((row) => <div key={row.minutes} className="rounded-xl border border-line bg-panel p-2">
-                  <h4 className="text-[11px] font-semibold">{row.minutes}-minute range · through {new Date(row.endsAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })} IST</h4>
-                  {row.available ? <p className="mt-1 font-mono text-sm">{money(row.lowerPrice)} - {money(row.upperPrice)}</p>
-                    : <p className="mt-1 text-xs text-muted">Unavailable: {row.reason}</p>}
-                </div>)}
-              </div>
-              <p className="mt-2 text-[11px] text-muted" title={new Date(scenarios.snapshotAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}>Snapshot {new Date(scenarios.snapshotAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })} IST · always uses 15-minute indicators.</p>
-            </>}
-      <details className="mt-3 text-xs text-muted"><summary className="cursor-pointer">Range assumptions - not guaranteed prices</summary><p className="mt-2">Heuristic continuation ranges, not guaranteed prices, calibrated confidence intervals or the 2R/3R trade targets. At 15 minutes: bullish range = price - 0.5xATR to price + ATR; bearish is the inverse; neutral is +/-ATR. At 30 minutes distances scale by sqrt(2). Ranges can be exceeded. No model calls or orders are triggered.</p></details>
-    </details>
+    {showPriceScenarios && <ShortTermPriceScenarios data={forecastData} loading={forecastLoading} error={forecastError} collapsed />}
     </details>}
     {!paper && holdingEntryPrice === undefined && <details className="workspace-details mt-3">
     <summary>Review order &amp; position size</summary>

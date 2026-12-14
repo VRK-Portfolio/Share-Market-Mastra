@@ -31,7 +31,7 @@ function saved(bias = "BULLISH", data = analysis(bias)) {
 }
 function observation(alert, price, tradeTime = now + 1000) {
   return { symbol: alert.symbol, exchange: alert.exchange, segment: alert.segment,
-    growwSymbol: alert.growwSymbol, price, tradeTime };
+    brokerSymbol: alert.brokerSymbol, price, tradeTime };
 }
 function storage(raw = null) {
   let value = raw;
@@ -113,7 +113,7 @@ test("price monitoring ignores other symbols/exchanges/segments, pre-save ticks 
   const alerts = saved();
   const tick = observation(alerts[0], 110);
   for (const changed of [
-    { symbol: "TCS" }, { exchange: "BSE" }, { segment: "FNO", growwSymbol: "NSE-TEST-FUT" },
+    { symbol: "TCS" }, { exchange: "BSE" }, { segment: "FNO", brokerSymbol: "NSE-TEST-FUT" },
     { tradeTime: now - 1 }, { tradeTime: now + 10_000 },
   ]) assert.equal(completeScenarioAlerts(alerts, now + 1000, { ...tick, ...changed }), alerts);
   assert.equal(completeScenarioAlerts(alerts, now + 62_000, tick), alerts);
@@ -122,12 +122,12 @@ test("price monitoring ignores other symbols/exchanges/segments, pre-save ticks 
 test("F&O alerts retain exact contract identity rather than watching the underlying or another contract", () => {
   const data = analysis();
   data.segment = "FNO";
-  data.instrument = { tradingSymbol: data.symbol, growwSymbol: "NSE-TEST-23Nov26-FUT", exchange: "NSE",
+  data.instrument = { tradingSymbol: data.symbol, brokerSymbol: "NSE-TEST-23Nov26-FUT", exchange: "NSE",
     underlying: "RELIANCE", instrumentType: "FUT", expiry: "2026-11-23", strikePrice: null, lotSize: 50, tickSize: 0.1 };
   const alerts = saved("BULLISH", data);
-  assert.equal(alerts[0].growwSymbol, data.instrument.growwSymbol);
+  assert.equal(alerts[0].brokerSymbol, data.instrument.brokerSymbol);
   assert.equal(completeScenarioAlerts(alerts, now + 1000, {
-    ...observation(alerts[0], 110), growwSymbol: "NSE-TEST-30Nov26-FUT",
+    ...observation(alerts[0], 110), brokerSymbol: "NSE-TEST-30Nov26-FUT",
   }), alerts);
   assert.equal(completeScenarioAlerts(alerts, now + 1000, observation(alerts[0], 110))[0].completion.reason, "PRICE");
 });
@@ -155,6 +155,38 @@ test("local storage round-trips pending/completed alerts and persists completion
   const reloaded = updateStoredScenarioAlerts(store, (previous) => completeScenarioAlerts(previous, now + 1_900_000));
   assert.deepEqual(reloaded, completed);
   assert.equal(store.writes(), 2);
+});
+
+test("legacy CASH and F&O alerts retain their identity and persist only the new key on updates", () => {
+  for (const segment of ["CASH", "FNO"]) {
+    const data = analysis();
+    if (segment === "FNO") {
+      data.segment = segment;
+      data.instrument = { tradingSymbol: data.symbol, brokerSymbol: "NSE-TEST-23Nov26-FUT", exchange: "NSE",
+        underlying: "RELIANCE", instrumentType: "FUT", expiry: "2026-11-23", strikePrice: null, lotSize: 50, tickSize: 0.1 };
+    }
+    const alerts = saved("BULLISH", data);
+    const raw = JSON.stringify({ version: 1, alerts }).replaceAll('"brokerSymbol":', '"growwSymbol":');
+    const store = storage(raw);
+    assert.deepEqual(updateStoredScenarioAlerts(store, previous => previous), alerts);
+    assert.equal(store.value(), raw);
+    assert.equal(store.writes(), 0);
+    const completed = updateStoredScenarioAlerts(store, previous =>
+      completeScenarioAlerts(previous, now + 1000, observation(alerts[0], alerts[0].upperPrice)));
+    assert.equal(completed[0].completion.reason, "PRICE");
+    assert.deepEqual(completed.map(alert => alert.id), alerts.map(alert => alert.id));
+    assert.deepEqual(JSON.parse(store.value()).alerts, completed);
+    assert.ok(!store.value().includes('"growwSymbol":'));
+  }
+});
+
+test("conflicting saved alert identities are rejected without overwriting history", () => {
+  const alerts = saved();
+  const raw = JSON.stringify({ version: 1, alerts: [{ ...alerts[0], growwSymbol: "OTHER-CONTRACT" }] });
+  const store = storage(raw);
+  assert.throws(() => updateStoredScenarioAlerts(store, previous => completeScenarioAlerts(previous, now + 1_800_000)), /not overwritten/);
+  assert.equal(store.value(), raw);
+  assert.equal(store.writes(), 0);
 });
 
 test("corrupt, unsupported or inconsistent storage is rejected without overwriting it", () => {

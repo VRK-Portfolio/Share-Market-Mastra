@@ -23,6 +23,7 @@ export interface Quote {
   previousClose: number;
   volume: number | null;
   lastTradeTime: number | null;
+  quoteTime?: number | null;
   openInterest?: number | null;
   oiDayChange?: number | null;
   impliedVolatility?: number | null;
@@ -48,7 +49,7 @@ export interface TechnicalAnalysis {
 
 export interface MarketAnalysis {
   segment?: MarketSegment;
-  instrument?: import("../groww/instrument-schemas.ts").FnoInstrument;
+  instrument?: import("../broker/instrument-schemas.ts").FnoInstrument;
   fetchedAt?: string;
   symbol: string;
   exchange: "NSE" | "BSE";

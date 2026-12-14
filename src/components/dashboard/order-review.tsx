@@ -2,8 +2,8 @@
 
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { orderSelectionSchema } from "../../lib/groww/order-schemas";
-import type { OrderSelection } from "../../lib/groww/order-schemas";
+import { orderSelectionSchema } from "../../lib/broker/order-schemas";
+import type { OrderSelection } from "../../lib/broker/order-schemas";
 import type { StockRecommendation } from "../../lib/market/recommendation";
 import { money } from "./format";
 import { useOrderReview } from "./use-order-review";
@@ -58,7 +58,7 @@ export function OrderReview({ recommendation: currentRecommendation, onSessionEx
       <p className="mt-2 text-xs text-muted">Analysis reference {money(recommendation.referencePrice)} from {recommendation.snapshotAt ? new Date(recommendation.snapshotAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "an unavailable snapshot timestamp"} IST. Review fetches a new quote and instrument metadata. This is a single DAY-valid order, not a bracket order.</p>
       <form onSubmit={review} className="mt-4 space-y-3">
         <fieldset disabled={busy || !!preview || attempted} className="grid gap-3 sm:grid-cols-2">
-          <label className="field-label">Execution<select aria-label="Order execution" className="field mt-1 w-full" value={execution} onChange={(event) => setExecution(event.target.value === "LIVE" ? "LIVE" : "PAPER")}><option value="PAPER">Paper trading (no real order)</option><option value="LIVE">Real Groww order</option></select></label>
+          <label className="field-label">Execution<select aria-label="Order execution" className="field mt-1 w-full" value={execution} onChange={(event) => setExecution(event.target.value === "LIVE" ? "LIVE" : "PAPER")}><option value="PAPER">Paper trading (no real order)</option><option value="LIVE">Real Kite order</option></select></label>
           <label className="field-label">Order type<select aria-label="Order type" className="field mt-1 w-full" value={orderType} onChange={(event) => setOrderType(event.target.value === "MARKET" ? "MARKET" : "LIMIT")}><option value="LIMIT">LIMIT</option><option value="MARKET">MARKET</option></select></label>
           <label className="field-label">Quantity (units)<input aria-label="Order quantity" className="field mt-1 w-full" type="number" min="1" step="1" required value={quantity} onChange={(event) => setQuantity(event.target.value)} /></label>
           {orderType === "LIMIT" && <label className="field-label">Limit price (INR)<input aria-label="Order limit price" className="field mt-1 w-full" type="number" min="0.000001" step="any" required value={limitPrice} onChange={(event) => setLimitPrice(event.target.value)} /></label>}
@@ -72,7 +72,7 @@ export function OrderReview({ recommendation: currentRecommendation, onSessionEx
         <p className="mt-2">Quote {money(preview.quotePrice)} · {preview.order.limitPrice !== null ? `Limit ${money(preview.order.limitPrice)}` : "Market execution price is not guaranteed"}</p>
         <p className="mt-2">Estimated order value {money(preview.estimatedValue)} (not required margin; excludes fees/slippage).</p>
         <p className="mt-2 text-xs text-muted">Review expires {new Date(preview.expiresAt).toLocaleTimeString("en-IN")} · Reference {preview.reference}. Save this reference before confirming.</p>
-        <p className="mt-2 text-xs text-muted">Broker eligibility, funds, market hours and existing pending orders must be checked. Option/delivery SELL is exit-only and requires verified long inventory. Paper exits are not supported; paper LIMIT orders have no fill engine. Manage all real exits and cancellations in Groww.</p>
+        <p className="mt-2 text-xs text-muted">Broker eligibility, funds, market hours and existing pending orders must be checked. Option/delivery SELL is exit-only and requires verified long inventory. Paper exits are not supported; paper LIMIT orders have no fill engine. Manage all real exits and cancellations in Kite.</p>
         {!attempted && <>
           <label className="mt-4 flex items-start gap-2 text-xs"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} disabled={busy} />{preview.order.execution === "LIVE"
             ? "I reviewed the symbol, side, product, quantity and price. I authorize this real order and understand that no protective exit order is included."
@@ -81,7 +81,7 @@ export function OrderReview({ recommendation: currentRecommendation, onSessionEx
             <button type="button" className="secondary-button text-sm" disabled={busy} onClick={edit}>Edit order</button></div>
         </>}
       </div>}
-      {result && <div role="status" className="mt-4 rounded-xl border border-line p-4 text-sm"><p className="font-semibold">{result.execution} · {result.brokerStatus ?? result.state}</p><p className="mt-2">{result.message}</p>{result.brokerOrderId && <p className="mt-2 break-all font-mono text-xs">Groww order: {result.brokerOrderId}</p>}{result.simulatedPrice && <p className="mt-2">Simulated fill: {money(result.simulatedPrice)}</p>}</div>}
+      {result && <div role="status" className="mt-4 rounded-xl border border-line p-4 text-sm"><p className="font-semibold">{result.execution} · {result.brokerStatus ?? result.state}</p><p className="mt-2">{result.message}</p>{result.brokerOrderId && <p className="mt-2 break-all font-mono text-xs">Kite order: {result.brokerOrderId}</p>}{result.simulatedPrice && <p className="mt-2">Simulated fill: {money(result.simulatedPrice)}</p>}</div>}
       {error && <p role="alert" className="mt-3 text-sm text-negative">{error}</p>}
       {canReviewAgain && <button type="button" className="secondary-button mt-4 text-sm" disabled={busy || !eligible} onClick={() => {
         reset(); setExecution("PAPER");

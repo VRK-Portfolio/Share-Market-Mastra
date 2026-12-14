@@ -3,13 +3,14 @@ import { test } from "node:test";
 import { blackScholes, optionImpliedVolatility, calculateOptionAnalytics } from "../src/lib/market/option-analytics.ts";
 import { calculateOptionVerdict } from "../src/lib/market/option-verdict.ts";
 import { calculateTechnicalVerdict } from "../src/lib/market/technical-verdict.ts";
+import { calculateOptionOpportunity } from "../src/lib/market/option-opportunities.ts";
 
 const near = (actual, expected, tolerance = 0.00001) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} should be within ${tolerance} of ${expected}`);
 const pricing = { type: "CE", spot: 100, strike: 100, years: 1, volatility: 0.2, rate: 0.05, dividend: 0 };
 const now = Date.parse("2026-11-17T11:00:00+05:30");
 const instrument = {
-  exchange: "NSE", tradingSymbol: "NIFTY26NOV100CE", growwSymbol: "NSE-NIFTY-23Nov26-100-CE",
+  exchange: "NSE", tradingSymbol: "NIFTY26NOV100CE", brokerSymbol: "NSE-NIFTY-23Nov26-100-CE",
   underlying: "NIFTY", instrumentType: "CE", expiry: "2026-11-23", strikePrice: 100, lotSize: 65, tickSize: 0.05,
 };
 function inputs(overrides = {}) {
@@ -18,6 +19,60 @@ function inputs(overrides = {}) {
   return { instrument, now, premium, premiumTime: now, spot: 100, spotTime: now,
     ratePercent: 6, dividendPercent: 0, ivPercent: null, entryPremium: premium, lots: 1, ...overrides };
 }
+
+test("target/stop opportunity odds are distinct from expiry-only POP and respond to both exit barriers", () => {
+  for (const type of ["CE", "PE"]) {
+    const base = inputs({ instrument: { ...instrument, instrumentType: type } });
+    const ordinary = calculateOptionOpportunity(base, 25, 15);
+    const distantTarget = calculateOptionOpportunity(base, 100, 15);
+    const wideStop = calculateOptionOpportunity(base, 25, 90);
+    assert.ok(ordinary.targetProbability > 0 && ordinary.targetProbability <= ordinary.profitProbability);
+    assert.ok(ordinary.profitProbability <= 1);
+    assert.ok(ordinary.targetProbability > distantTarget.targetProbability);
+    assert.ok(wideStop.profitProbability > ordinary.profitProbability);
+    assert.notEqual(ordinary.profitProbability, ordinary.expiryProbability);
+    near(ordinary.expiryProbability, calculateOptionAnalytics(base).pop);
+    near(ordinary.target, base.entryPremium * 1.25);
+    near(ordinary.stopLoss, base.entryPremium * 0.85);
+    near(ordinary.maxLoss, base.entryPremium * instrument.lotSize);
+  }
+});
+
+test("opportunity model rejects invalid exits, stale premiums and expired contracts rather than ranking them", () => {
+  for (const [target, stop] of [[0, 15], [501, 15], [25, 0], [25, 100], [NaN, 15], [25, Infinity]]) {
+    assert.throws(() => calculateOptionOpportunity(inputs(), target, stop));
+  }
+  assert.throws(() => calculateOptionOpportunity(inputs({ premiumTime: now - 60_001 }), 25, 15), /60 seconds/);
+  assert.throws(() => calculateOptionOpportunity(inputs({
+    instrument: { ...instrument, expiry: "2026-11-16" },
+  }), 25, 15), /expired/);
+});
+
+test("discrete barrier model agrees with independently sampled risk-neutral GBM paths", () => {
+  const base = inputs();
+  const estimate = calculateOptionOpportunity(base, 50, 40);
+  const analytics = calculateOptionAnalytics(base);
+  let seed = 721;
+  const uniform = () => ((seed = (1664525 * seed + 1013904223) >>> 0) + 1) / 4294967297;
+  const dt = analytics.years / 128, volatility = analytics.ivPercent / 100;
+  let profitable = 0, targetHits = 0;
+  const samples = 12000;
+  for (let path = 0; path < samples; path++) {
+    let spot = base.spot;
+    for (let step = 1; step <= 128; step++) {
+      const normal = Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform());
+      spot *= Math.exp((0.06 - volatility ** 2 / 2) * dt + volatility * Math.sqrt(dt) * normal);
+      const premium = step === 128 ? Math.max(0, spot - instrument.strikePrice) : blackScholes({
+        ...pricing, spot, years: (128 - step) * dt, volatility, rate: 0.06,
+      }).price;
+      if (premium >= estimate.target) { profitable++; targetHits++; break; }
+      if (premium <= estimate.stopLoss) break;
+      if (step === 128 && premium > base.entryPremium) profitable++;
+    }
+  }
+  near(estimate.profitProbability, profitable / samples, 0.045);
+  near(estimate.targetProbability, targetHits / samples, 0.045);
+});
 
 test("BSM matches independent standard call/put price and Greek reference values with explicit day/percentage units", () => {
   const call = blackScholes(pricing);
@@ -139,7 +194,7 @@ test("expiry uses 15:30 IST ACT/365 and all stale/missing/asynchronous or invali
 function verdictFixture({ type = "CE", volatility = 0.2, atr = 14, rate = 0.06, strike = 25000,
   expiry = "2026-11-23", time = now, bearish = false, neutral = false } = {}) {
   const contract = { ...instrument, instrumentType: type, strikePrice: strike, expiry,
-    tradingSymbol: `NIFTYFIXTURE${type}`, growwSymbol: `NSE-NIFTY-FIXTURE-${type}` };
+    tradingSymbol: `NIFTYFIXTURE${type}`, brokerSymbol: `NSE-NIFTY-FIXTURE-${type}` };
   const price = blackScholes({ type, spot: 25000, strike, years: (Date.parse(`${expiry}T15:30:00+05:30`) - time) / (365 * 86400_000),
     volatility, rate, dividend: 0 }).price;
   const data = {

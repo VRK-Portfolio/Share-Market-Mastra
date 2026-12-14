@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { stockSymbolSchema } from "../groww/instrument-schemas.ts";
-import { marketAnalysisSchema } from "../groww/market-schemas.ts";
+import { stockSymbolSchema } from "../broker/instrument-schemas.ts";
+import { marketAnalysisSchema } from "../broker/market-schemas.ts";
 import { closedSessionCandles } from "./closed-candles.ts";
 import { calculateIndicators } from "./indicators.ts";
 import { intradayEntryCutoff, regularMarketSession } from "./market-session.ts";
 import { calculateTechnicalVerdict } from "./technical-verdict.ts";
 import type { TechnicalVerdict } from "./technical-verdict.ts";
-import { applyLiveTick } from "../groww/live-schemas.ts";
+import { applyLiveTick } from "../broker/live-schemas.ts";
 import { freshLivePrice } from "./live-prices.ts";
 import type { ObservedPrice } from "./live-prices.ts";
 import type { MarketAnalysis } from "./types.ts";
@@ -29,7 +29,7 @@ export class StockScanError extends Error {
 export async function loadStockScreen(symbol: string, mode: ScreenerMode, signal: AbortSignal): Promise<MarketAnalysis> {
   const interval = screenerIntervals[mode];
   const query = new URLSearchParams({ symbol, exchange: "NSE", segment: "CASH", interval });
-  const response = await fetch(`/api/groww/analysis?${query}`, { cache: "no-store", signal });
+  const response = await fetch(`/api/kite/analysis?${query}`, { cache: "no-store", signal });
   const body: unknown = await response.json();
   if (!response.ok) {
     const retry = response.headers.get("retry-after");
@@ -111,6 +111,6 @@ export function liveStockScreen(data: MarketAnalysis, mode: ScreenerMode, tick: 
   const verdict = stockScreenVerdict(display, mode, now);
   const blockers: string[] = [];
   if (!historyReady) blockers.push("The latest completed candle baseline is missing or outdated. History must refresh before confirmation.");
-  if (!live) blockers.push("A fresh matching Groww live price is required. Cached/snapshot prices are indicative only.");
+  if (!live) blockers.push("A fresh matching Kite live price is required. Cached/snapshot prices are indicative only.");
   return { data: display, live, historyReady, verdict: blockers.length ? holdScreenVerdict(verdict, blockers) : verdict };
 }

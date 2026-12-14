@@ -27,7 +27,7 @@ function analysis(bearish = false) {
 function fno(bearish = false, instrumentType = "FUT") {
   const data = analysis(bearish);
   return { ...data, segment: "FNO", instrument: {
-    tradingSymbol: data.symbol, growwSymbol: "NSE-TEST-23Nov26-FUT", exchange: "NSE", underlying: "RELIANCE",
+    tradingSymbol: data.symbol, brokerSymbol: "NSE-TEST-23Nov26-FUT", exchange: "NSE", underlying: "RELIANCE",
     instrumentType, expiry: "2026-11-23", strikePrice: instrumentType === "FUT" ? null : 100, lotSize: 50, tickSize: 0.1,
   } };
 }
