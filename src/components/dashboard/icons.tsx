@@ -1,6 +1,6 @@
 import type { SVGProps } from "react";
 
-type IconName = "bolt" | "sun" | "moon" | "link" | "arrow" | "chart" | "shield" | "close" | "refresh" | "logout";
+type IconName = "bolt" | "sun" | "moon" | "link" | "arrow" | "chart" | "shield" | "close" | "refresh" | "logout" | "search" | "layers";
 const paths: Record<IconName, string> = {
   bolt: "m13 2-9 12h7l-1 8 10-12h-7l1-8Z",
   sun: "M12 3V1m0 22v-2M3 12H1m22 0h-2M4.2 4.2 2.8 2.8m18.4 18.4-1.4-1.4M4.2 19.8l-1.4 1.4M21.2 2.8l-1.4 1.4M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z",
@@ -12,6 +12,8 @@ const paths: Record<IconName, string> = {
   close: "m6 6 12 12M6 18 18 6",
   refresh: "M20 7v5h-5M4 17v-5h5m-4-3a7 7 0 0 1 12-4l3 3M4 16l3 3a7 7 0 0 0 12-4",
   logout: "M9 4H4v16h5m5-13 5 5-5 5m-6-5h12",
+  search: "m21 21-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z",
+  layers: "m12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5",
 };
 
 export function Icon({ name, ...props }: SVGProps<SVGSVGElement> & { name: IconName }) {

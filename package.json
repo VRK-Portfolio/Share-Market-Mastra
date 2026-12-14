@@ -19,6 +19,8 @@
     "test": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "dependencies": {
+    "@heroui/react": "^3.2.8",
+    "@heroui/styles": "^3.2.8",
     "@ai-sdk/react": "^4.0.173",
     "@mastra/ai-sdk": "^1.11.3",
     "@mastra/core": "^1.82.0",

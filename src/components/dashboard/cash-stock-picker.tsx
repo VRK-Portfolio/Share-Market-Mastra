@@ -1,30 +1,29 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { Button, ComboBoxField, Input } from "../ui/controls";
+import { ComboBox, Label, ListBox } from "@heroui/react";
+
+import { useEffect, useState } from "react";
 import { cashInstrumentSearchResponseSchema } from "../../lib/broker/instrument-schemas";
 
 type SearchResponse = ReturnType<typeof cashInstrumentSearchResponseSchema.parse>;
 
-export function CashStockPicker({ symbol, exchange, onSelect, onSessionExpired }: {
+export function CashStockPicker({ symbol, exchange, onSelect, onSessionExpired, compact = false }: {
   symbol: string;
   exchange: "NSE" | "BSE";
   onSelect: (symbol: string) => void;
   onSessionExpired: () => void;
+  compact?: boolean;
 }) {
-  const id = useId();
-  const list = useRef<HTMLUListElement>(null);
   const [queryState, setQueryState] = useState({ symbol, text: symbol });
   const query = symbol && queryState.symbol !== symbol ? symbol : queryState.text;
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{ key: string; data?: SearchResponse; error?: string } | null>(null);
   const q = query.trim().toUpperCase();
   const key = JSON.stringify([q, exchange, revision]);
   const current = result?.key === key ? result : null;
   const matches = current?.data?.instruments;
-  const expanded = open && q.length >= 2;
-  const activeIndex = Math.min(active, Math.max(0, (matches?.length ?? 0) - 1));
 
   useEffect(() => {
     if (!open || q.length < 2) return;
@@ -51,60 +50,43 @@ export function CashStockPicker({ symbol, exchange, onSelect, onSessionExpired }
     return () => { clearTimeout(timeout); controller.abort(); };
   }, [q, exchange, key, open, onSessionExpired]);
 
-  useEffect(() => {
-    if (expanded) list.current?.children[activeIndex]?.scrollIntoView({ block: "nearest" });
-  }, [expanded, activeIndex, current]);
-
-  function select(index: number) {
-    const instrument = matches?.[index];
+  function select(symbol: string) {
+    const instrument = matches?.find(instrument => instrument.tradingSymbol === symbol);
     if (!instrument) return;
     setQueryState({ symbol: instrument.tradingSymbol, text: instrument.tradingSymbol });
     setOpen(false);
-    setActive(0);
     onSelect(instrument.tradingSymbol);
   }
 
-  return <div className="field-label min-w-40 flex-1 sm:max-w-72">
-    <label htmlFor={id}>Stock name or symbol</label>
-    <div className="relative mt-2">
-      <input id={id} role="combobox" aria-label="Stock symbol" aria-autocomplete="list"
-        aria-expanded={expanded} aria-controls={expanded ? `${id}-list` : undefined}
-        aria-activedescendant={expanded && matches?.length ? `${id}-option-${activeIndex}` : undefined}
-        className="field w-full pr-16" value={query} maxLength={100} autoComplete="off" spellCheck={false}
+  return <ComboBoxField aria-label="Stock symbol" className="terminal-combobox min-w-0 flex-1" allowsCustomValue allowsEmptyCollection
+    items={matches ?? []} inputValue={query} value={symbol || null} onOpenChange={setOpen}
+    onChange={key => { if (key !== null) select(String(key)); }}
+    onInputChange={text => {
+      if (text === query) return;
+      setQueryState({ symbol: "", text }); setOpen(true); onSelect("");
+    }}>
+    <Label className="field-label">Stock name or symbol</Label>
+    <ComboBox.InputGroup className={`terminal-combobox-input ${compact ? "mt-1" : "mt-2"}`}>
+      <Input aria-label="Stock symbol" name="stock-search" className="field w-full pr-16" maxLength={100} autoComplete="off" spellCheck={false}
         placeholder="Name or symbol, e.g. Reliance"
-        onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
-        onChange={(event) => { setQueryState({ symbol: "", text: event.target.value }); setOpen(true); setActive(0); onSelect(""); }}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && expanded) { event.preventDefault(); setOpen(false); }
-          else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            event.preventDefault();
-            setOpen(true);
-            setActive((index) => Math.max(0, Math.min((matches?.length ?? 1) - 1, index + (event.key === "ArrowDown" ? 1 : -1))));
-          } else if (event.key === "Enter" && expanded && matches?.length) {
-            event.preventDefault();
-            select(activeIndex);
-          }
-        }} />
-      <span className="pointer-events-none absolute right-3 top-3 rounded bg-panel px-2 py-0.5 text-[10px] text-muted">CASH</span>
-      {expanded && <div className="absolute left-0 right-0 top-full z-40 mt-1 rounded-xl border border-line bg-panel p-2 text-foreground shadow-xl">
-        {!current && <p role="status" className="p-2 text-xs text-muted">Searching Kite stocks...</p>}
+        onFocus={() => setOpen(true)} />
+      <ComboBox.Trigger aria-label="Show matching stocks" className="px-3 text-[10px] font-medium text-muted">CASH</ComboBox.Trigger>
+    </ComboBox.InputGroup>
+      <ComboBox.Popover className="terminal-overlay w-[var(--trigger-width)] min-w-64 max-w-[calc(100vw-2rem)] p-2">
+        {!current && <p role="status" className="p-2 text-xs text-muted">{q.length < 2 ? "Type at least 2 characters to search stocks." : "Searching Kite stocks..."}</p>}
         {current?.error && <div className="p-2">
           <p role="alert" className="text-xs text-negative">{current.error}</p>
-          <button type="button" className="secondary-button mt-2 text-xs" onPointerDown={(event) => event.preventDefault()}
-            onClick={() => setRevision((value) => value + 1)}>Retry stock search</button>
+          <Button type="button" className="secondary-button mt-2 text-xs" onPointerDown={(event) => event.preventDefault()}
+            onClick={() => setRevision((value) => value + 1)}>Retry stock search</Button>
         </div>}
-        <ul id={`${id}-list`} ref={list} role="listbox" aria-label="Matching stocks" className="max-h-64 overflow-y-auto">
-          {matches?.map((instrument, index) => <li key={instrument.brokerSymbol} id={`${id}-option-${index}`}
-            role="option" aria-selected={activeIndex === index}
-            className={`cursor-pointer rounded-lg p-3 text-xs ${activeIndex === index ? "bg-accent/10" : "hover:bg-inset"}`}
-            onPointerDown={(event) => event.preventDefault()} onPointerMove={() => setActive(index)} onClick={() => select(index)}>
+        <ListBox aria-label="Matching stocks" className="max-h-64 overflow-y-auto" items={matches ?? []}>
+          {instrument => <ListBox.Item id={instrument.tradingSymbol} textValue={instrument.tradingSymbol} className="rounded-lg p-3 text-xs">
             <span className="block font-mono font-semibold">{instrument.tradingSymbol} · {instrument.exchange}</span>
             {instrument.name && <span className="mt-1 block text-muted">{instrument.name}</span>}
-          </li>)}
-        </ul>
+          </ListBox.Item>}
+        </ListBox>
         {matches && !matches.length && <p role="status" className="p-2 text-xs text-muted">No matching stocks on {exchange}. Try another name or symbol.</p>}
         {current?.data?.hasMore && <p className="p-2 text-xs text-muted">Showing the first 30 of {current.data.total} matches. Type more characters to narrow the search.</p>}
-      </div>}
-    </div>
-  </div>;
+      </ComboBox.Popover>
+  </ComboBoxField>;
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "../ui/controls";
+
 import { useEffect, useMemo, useState } from "react";
 import { marketAnalysisSchema } from "../../lib/broker/market-schemas";
 import { applyLiveTick } from "../../lib/broker/live-schemas";
@@ -8,8 +10,7 @@ import type { FeedSelection } from "../../lib/broker/live-schemas";
 import type { AnalysisMode, MarketAnalysis } from "../../lib/market/types";
 import type { FnoInstrument } from "../../lib/broker/instrument-schemas";
 import { buildFifteenMinuteHistory } from "../../lib/market/fifteen-minute-outlook";
-import { paperSegment } from "../../lib/market/paper-instruments";
-import type { PaperReferencePlan, PaperSelection } from "./paper-order-form";
+import type { PaperReferencePlan } from "./paper-order-form";
 import { TechnicalVerdict } from "./technical-verdict";
 import { OptionAnalytics } from "./option-analytics";
 
@@ -64,12 +65,12 @@ export function InstrumentVerdict({ selection, mode, tick, enabled, onSessionExp
   const technicalSummary = data && <TechnicalVerdict data={data} mode={mode} paper={paper} compact historyData={snapshot ?? undefined}
     holdingEntryPrice={holdingEntryPrice} onReferencePlanChange={onReferencePlanChange}
     forecastData={snapshot?.interval === "15minute" ? snapshot : null} forecastHistory={history}
-    forecastLoading={false} onSessionExpired={onSessionExpired} />;
+    forecastLoading={false} />;
   if (!enabled || !symbol) return null;
   return <section className="mb-3 space-y-2" aria-label={paper ? "Paper trading verdict" : "Holding verdict"}>
     <div className="flex items-center justify-between gap-3">
       <span className="text-[10px] text-muted">{paper ? "Verdict" : "Technical entry/exit guidance"}</span>
-      <button type="button" className="text-xs text-accent underline" onClick={() => setRevision(value => value + 1)}>Refresh verdict</button>
+      <Button type="button" className="text-xs text-accent underline" onClick={() => setRevision(value => value + 1)}>Refresh verdict</Button>
     </div>
     {current?.error ? <p role="alert" className="text-xs text-negative">{current.error}</p>
       : !data ? <p role="status" className="text-xs text-muted">Loading advice...</p>
@@ -80,14 +81,4 @@ export function InstrumentVerdict({ selection, mode, tick, enabled, onSessionExp
             : technicalSummary}
         </>}
   </section>;
-}
-
-export function PaperVerdict({ selection, ...props }: {
-  selection: PaperSelection; tick?: LiveTick; enabled: boolean; onSessionExpired: () => void;
-  onReferencePlanChange?: (plan: PaperReferencePlan) => void;
-}) {
-  const segment = paperSegment(selection);
-  if (segment === "FNO" && !selection.instrument) return props.enabled
-    ? <p role="status" className="mb-3 text-xs text-warning">Select a verified contract for its verdict.</p> : null;
-  return <InstrumentVerdict {...props} selection={{ ...selection, segment }} mode={selection.product} paper />;
 }

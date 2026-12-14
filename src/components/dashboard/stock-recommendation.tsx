@@ -1,11 +1,12 @@
 "use client";
 
+import { Button } from "../ui/controls";
+
 import { useEffect, useRef, useState } from "react";
 import { recommendationResponseSchema } from "../../lib/market/recommendation";
 import type { StockRecommendation as Recommendation } from "../../lib/market/recommendation";
 import type { AnalysisMode, MarketAnalysis } from "../../lib/market/types";
 import { decimal, money } from "./format";
-import { OrderReview } from "./order-review";
 import { IndicatorInfo } from "./indicator-info";
 import { TradeCalculator } from "./trade-calculator";
 
@@ -66,7 +67,7 @@ export function StockRecommendation({ data, mode, onSessionExpired }: {
           <h2 id="recommendation-title" className="text-sm font-semibold tracking-wide">Gemini stock analysis</h2>
           <p className="mt-1 text-xs text-muted">{data.symbol} · {data.exchange} · {data.segment ?? "CASH"} · {mode === "MIS" ? "Intraday" : mode === "NRML" ? "Overnight F&O" : "Delivery swing"} · Mastra / Gemini 3.8 Flash</p>
         </div>
-        <button type="button" className="secondary-button text-xs" disabled={loading} onClick={() => { void analyze(); }}>{loading ? "Analyzing..." : "Analyze with Gemini"}</button>
+        <Button type="button" className="secondary-button text-xs" disabled={loading} onClick={() => { void analyze(); }}>{loading ? "Analyzing..." : "Analyze with Gemini"}</Button>
       </div>
       {loading && <p role="status" className="text-sm text-muted">Gemini is interpreting the precomputed indicators and technical verdict...</p>}
       {!loading && !recommendation && !error && <p className="text-sm text-muted">The technical verdict above needs no LLM. Click Analyze with Gemini for an optional independent interpretation of server-verified indicator parameters. Raw candles and repeated per-indicator model explanations are omitted to reduce tokens. Streaming prices never trigger the agent.</p>}
@@ -118,7 +119,6 @@ export function StockRecommendation({ data, mode, onSessionExpired }: {
           <p className="mt-2 text-xs text-muted">These suggestions do not submit or link protective orders. Confirm broker eligibility, limit prices, quantity, validity and separate exit protection before placing any order.</p>
         </div>
         <p className="mt-4 text-[11px] text-muted">Reference quote {money(recommendation.referencePrice)} · snapshot {new Date(recommendation.snapshotAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST · {recommendation.candleSampleCount} recent candles sent, indicators based on {recommendation.candleCount} complete candles · {recommendation.omittedCandles} incomplete candles omitted.</p>
-        <OrderReview key={recommendation.generatedAt} recommendation={recommendation} onSessionExpired={onSessionExpired} />
         <TradeCalculator result={recommendation} source="GEMINI" />
       </>}
       <p className="mt-4 text-xs text-muted">AI-generated technical scenarios, not personalized investment advice or guaranteed targets. News and fundamentals are not included. Only public stock market data is sent to Google; your Kite token and portfolio are not sent. Each button-triggered analysis may incur Google API charges. Recommendations remain snapshots; click again to reassess newer prices.</p>

@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { Button, ComboBoxField, Input, SelectField, SelectItem } from "../ui/controls";
+import { ComboBox, Label, ListBox } from "@heroui/react";
+
+import { useEffect, useState } from "react";
 import { fnoGuideSchema, optionIndexListSchema } from "../../lib/broker/fno-guide-schemas";
 import type { FnoGuide } from "../../lib/broker/fno-guide-schemas";
 import type { FnoInstrument } from "../../lib/broker/instrument-schemas";
@@ -16,7 +19,6 @@ export function IndexOptionGuide({ exchange, selected, onSelect, onSessionExpire
   exchange: "NSE" | "BSE"; selected: FnoInstrument | null;
   onSelect: (instrument: FnoInstrument | null) => void; onSessionExpired: () => void;
 }) {
-  const underlyingListId = useId();
   const [indices, setIndices] = useState<ReturnType<typeof optionIndexListSchema.parse> | null>(null);
   const [listError, setListError] = useState("");
   const [filters, setFilters] = useState<{ underlying: string; expiry: string; type: "CE" | "PE"; strike: string }>({
@@ -141,41 +143,49 @@ export function IndexOptionGuide({ exchange, selected, onSelect, onSessionExpire
   return <section aria-label="Stock and index option guide" className="my-3 min-w-0 rounded-xl border border-accent/30 bg-accent/5 p-3 text-xs normal-case tracking-normal">
     <div className="flex items-start justify-between gap-2">
       <div><h3 className="font-semibold text-foreground">Find options near spot</h3><p className="mt-1 text-muted">Stock or index → expiry → CE/PE → strike price</p></div>
-      <button type="button" className="secondary-button shrink-0 text-xs" onClick={() => listError ? setListRevision(value => value + 1) : setRevision(value => value + 1)}>Refresh</button>
+      <Button type="button" className="secondary-button shrink-0 text-xs" onClick={() => listError ? setListRevision(value => value + 1) : setRevision(value => value + 1)}>Refresh</Button>
     </div>
     {listError && <p role="alert" className="mt-3 text-negative">{listError}</p>}
     {!indices && !listError && <p role="status" className="mt-3 text-muted">Loading verified stock and index options...</p>}
     {indices && !indices.indices.length && <p role="status" className="mt-3 text-muted">No verified stock/index options are listed. Use exact contract search below.</p>}
     {!!indices?.indices.length && <>
-      <label className="field-label mt-3 block">Underlying stock or index
-        <input aria-label="Underlying stock or index" type="search" list={underlyingListId} className="field mt-1 w-full uppercase"
-          value={filters.underlying} maxLength={50} placeholder="Search NIFTY, RELIANCE..." autoComplete="off" spellCheck={false}
-          onChange={event => change({ underlying: event.target.value.toUpperCase(), expiry: "", strike: "" })} />
-      </label>
-      <datalist id={underlyingListId}>
-        {indices.indices.map(item => <option key={item.underlying} value={item.underlying}>
-          {item.index.instrumentType === "IDX" ? "Index" : "Stock"} · {item.index.name ?? item.index.tradingSymbol}
-        </option>)}
-      </datalist>
+      <ComboBoxField aria-label="Underlying stock or index" className="terminal-combobox mt-3" allowsCustomValue
+        inputValue={filters.underlying} value={validUnderlying ? filters.underlying : null}
+        onInputChange={value => {
+          if (value !== filters.underlying) change({ underlying: value.toUpperCase(), expiry: "", strike: "" });
+        }}
+        onChange={key => {
+          if (key !== null) change({ underlying: String(key), expiry: "", strike: "" });
+        }}>
+        <Label className="field-label">Underlying stock or index</Label>
+        <ComboBox.InputGroup className="terminal-combobox-input mt-1">
+          <Input aria-label="Underlying stock or index" className="field w-full uppercase" maxLength={50}
+            placeholder="Search NIFTY, RELIANCE..." autoComplete="off" spellCheck={false} />
+          <ComboBox.Trigger aria-label="Show listed underlyings" className="px-3 text-muted">⌄</ComboBox.Trigger>
+        </ComboBox.InputGroup>
+        <ComboBox.Popover className="terminal-overlay w-[var(--trigger-width)]">
+          <ListBox aria-label="Listed underlyings" className="max-h-64 overflow-y-auto">
+            {indices.indices.map(item => <ListBox.Item id={item.underlying} key={item.underlying} textValue={item.underlying}>
+              <span className="block font-medium">{item.underlying}</span>
+              <span className="block text-xs text-muted">{item.index.instrumentType === "IDX" ? "Index" : "Stock"} · {item.index.name ?? item.index.tradingSymbol}</span>
+            </ListBox.Item>)}
+          </ListBox>
+        </ComboBox.Popover>
+      </ComboBoxField>
       {!validUnderlying && <p className="mt-2 text-muted">Choose an exact stock or index from the suggestions. Only underlyings with verified listed options are supported.</p>}
       <div className="mt-3 grid grid-cols-2 gap-2">
-        <label className="field-label min-w-0">Listed expiry<select aria-label="Listed option expiry" className="field mt-1 w-full min-w-0"
-          value={filters.expiry || data?.expiry || ""} onChange={event => change({ expiry: event.target.value, strike: "" })}>
-          {!filters.expiry && !data && <option value="">Nearest expiry</option>}
-          {expiryOptions.map(expiry => <option key={expiry}>{expiry}</option>)}
-        </select></label>
-        <label className="field-label min-w-0">Option side<select aria-label="Option side" className="field mt-1 w-full" value={filters.type}
-          onChange={event => change({ type: event.target.value === "PE" ? "PE" : "CE", expiry: filters.expiry || data?.expiry || "", strike: "" })}>
-          <option value="CE">CE · Call</option><option value="PE">PE · Put</option>
-        </select></label>
+        <SelectField aria-label="Listed option expiry" triggerClassName="field mt-1 w-full min-w-0" value={filters.expiry || data?.expiry || ""} onChange={value => change({ expiry: value, strike: "" })} label="Listed expiry" className="field-label min-w-0">
+          {!filters.expiry && !data && <SelectItem id="" textValue="Nearest expiry">Nearest expiry</SelectItem>}
+          {expiryOptions.map(expiry => <SelectItem id={String(expiry)} textValue={expiry} key={expiry}>{expiry}</SelectItem>)}
+        </SelectField>
+        <SelectField aria-label="Option side" triggerClassName="field mt-1 w-full" value={filters.type} onChange={value => change({ type: value === "PE" ? "PE" : "CE", expiry: filters.expiry || data?.expiry || "", strike: "" })} label="Option side" className="field-label min-w-0">
+          <SelectItem id="CE" textValue="CE · Call">CE · Call</SelectItem><SelectItem id="PE" textValue="PE · Put">PE · Put</SelectItem>
+        </SelectField>
       </div>
-      <label className="field-label mt-3 block">Strike price
-        <select aria-label="Listed strike price" className="field mt-1 w-full" value={filters.strike} disabled={!chain}
-          onChange={event => change({ strike: event.target.value, expiry: filters.expiry || chain?.expiry || "" })}>
-          <option value="">{chain ? `Nearest to spot · ${money(chain.nearestStrike)}` : "Choose an underlying to load strikes"}</option>
-          {chain?.strikes.map(strike => <option key={strike} value={strike}>{money(strike)}{strike === chain.nearestStrike ? " · Nearest to spot" : ""}</option>)}
-        </select>
-      </label>
+      <SelectField aria-label="Listed strike price" triggerClassName="field mt-1 w-full" value={filters.strike} disabled={!chain} onChange={value => change({ strike: value, expiry: filters.expiry || chain?.expiry || "" })} label="Strike price" className="field-label mt-3 block">
+          <SelectItem id="" textValue={String((chain ? `Nearest to spot · ${money(chain.nearestStrike)}` : "Choose an underlying to load strikes"))} >{chain ? `Nearest to spot · ${money(chain.nearestStrike)}` : "Choose an underlying to load strikes"}</SelectItem>
+          {chain?.strikes.map(strike => <SelectItem id={String(strike)} textValue={String((money(strike)) + (strike === chain.nearestStrike ? " · Nearest to spot" : ""))} key={strike}>{money(strike)}{strike === chain.nearestStrike ? " · Nearest to spot" : ""}</SelectItem>)}
+        </SelectField>
       {validUnderlying && !current && <p role="status" className="mt-3 text-muted">Loading underlying spot and listed strikes...</p>}
       {current?.error && <p role="alert" className="mt-3 text-negative">{current.error}</p>}
       {data && guidance && <>
@@ -188,7 +198,7 @@ export function IndexOptionGuide({ exchange, selected, onSelect, onSessionExpire
         <p className="mt-1 text-muted">Nearest listed strike highlighted, never selected automatically. Ties use the lower strike; nearest does not mean exact ATM.</p>
         {filters.strike && <p className="mt-1 text-muted">Showing contracts around {money(Number(filters.strike))}. Nearest to spot: {money(data.nearestStrike)}.</p>}
         <p className="mt-1 text-muted">Select a contract card below to use that exact strike in the trading ticket.</p>
-        <div aria-label="Nearby option strikes" className="mt-2 grid grid-cols-2 gap-2">
+        <div aria-label="Nearby option strikes" className="mt-2 grid grid-cols-1 gap-2 min-[480px]:grid-cols-2">
           {data.contracts.map(instrument => {
             const strike = instrument.strikePrice!;
             const nearest = strike === data.nearestStrike;
@@ -198,8 +208,8 @@ export function IndexOptionGuide({ exchange, selected, onSelect, onSessionExpire
             const verdict = analysis?.data ? calculateTechnicalVerdict(analysis.data, "MIS", now) : null;
             const balance = verdict?.directionalBalance;
             const action = verdict ? !verdict.dataReady ? "WAIT" : verdict.exitOnly ? "EXIT / AVOID" : verdict.decision : null;
-            return <button type="button" key={instrument.brokerSymbol} aria-pressed={selected?.brokerSymbol === instrument.brokerSymbol}
-              className={`min-w-0 rounded-lg border p-2 text-left ${nearest ? "border-accent bg-accent/10" : "border-line bg-panel"} aria-pressed:ring-2 aria-pressed:ring-accent`}
+            return <Button type="button" key={instrument.brokerSymbol} aria-pressed={selected?.brokerSymbol === instrument.brokerSymbol}
+              className={`w-full min-w-0 flex-col items-stretch justify-start gap-0 rounded-lg border p-3 text-left text-xs break-words ${nearest ? "border-accent bg-accent/10" : "border-line bg-panel"} aria-pressed:ring-2 aria-pressed:ring-accent`}
               onClick={() => onSelect(instrument)}>
               <span className="block font-semibold text-foreground">{money(strike)} {data.type}</span>
               <span className="mt-1 block text-muted">{nearest ? "Nearest · " : ""}{moneyness} · {distance > 0 ? "+" : ""}{Number(distance.toFixed(2))} pts</span>
@@ -213,7 +223,7 @@ export function IndexOptionGuide({ exchange, selected, onSelect, onSessionExpire
               {verdict && !verdict.dataReady && <span className="mt-1 block text-[11px] text-warning">{verdict.reasons[0] ?? verdict.summary}</span>}
               {analysis?.error && <span role="alert" className="mt-1 block break-words text-[11px] text-negative">{analysis.error} Use Refresh to retry.</span>}
               <span className="mt-1 block text-[11px] text-muted">Lot {instrument.lotSize}{selected?.brokerSymbol === instrument.brokerSymbol ? " · Selected" : ""}</span>
-            </button>;
+            </Button>;
           })}
         </div>
         <p className="mt-2 text-[11px] text-muted">Each card uses that exact option contract&apos;s premium and 15m MIS indicators, including VWAP. Percentages are indicator agreement, not win odds; different contracts can still have equal percentages. Refresh to reload snapshots. EXIT / AVOID is not option writing.</p>

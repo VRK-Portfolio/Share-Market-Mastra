@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { Button, ComboBoxField, Input, SelectField, SelectItem } from "../ui/controls";
+import { ComboBox, Label, ListBox, Popover } from "@heroui/react";
+
+import { useEffect, useState } from "react";
 import { instrumentSearchResponseSchema } from "../../lib/broker/instrument-schemas";
 import type { FnoInstrument } from "../../lib/broker/instrument-schemas";
 import { money } from "./format";
@@ -14,13 +17,8 @@ export function FnoContractPicker({ exchange, selected, onSelect, onSessionExpir
   onSessionExpired: () => void;
   compact?: boolean;
 }) {
-  const id = useId();
-  const list = useRef<HTMLUListElement>(null);
-  const guide = useRef<HTMLDivElement>(null);
-  const guideButton = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
-  const [active, setActive] = useState(0);
   const [filters, setFilters] = useState({ q: selected?.tradingSymbol ?? "", type: "ALL", expiry: "", strike: "", page: 1 });
   const selectedSymbol = selected?.brokerSymbol ?? null;
   const [selectionSource, setSelectionSource] = useState(selectedSymbol);
@@ -37,17 +35,6 @@ export function FnoContractPicker({ exchange, selected, onSelect, onSessionExpir
   const current = result?.key === key ? result : null;
   const loading = q.length >= 2 && !current;
   const matches = current?.data?.instruments;
-  const expanded = open && q.length >= 2;
-  const activeIndex = Math.min(active, Math.max(0, (matches?.length ?? 0) - 1));
-
-  useEffect(() => {
-    if (!guideOpen) return;
-    const dismiss = (event: PointerEvent) => {
-      if (event.target instanceof Node && !guide.current?.contains(event.target)) setGuideOpen(false);
-    };
-    document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, [guideOpen]);
 
   useEffect(() => {
     if (!open || q.length < 2) return;
@@ -75,99 +62,89 @@ export function FnoContractPicker({ exchange, selected, onSelect, onSessionExpir
     return () => { clearTimeout(timeout); controller.abort(); };
   }, [q, filters, exchange, key, open, onSessionExpired]);
 
-  useEffect(() => {
-    if (expanded) list.current?.children[activeIndex]?.scrollIntoView({ block: "nearest" });
-  }, [expanded, activeIndex, current]);
-
   function change(name: "q" | "type" | "expiry" | "strike", value: string) {
     setFilters((current) => ({ ...current, [name]: value, page: 1 }));
-    setActive(0);
     setOpen(true);
     onSelect(null);
   }
 
-  function select(index: number) {
-    const instrument = matches?.[index];
+  function select(key: string) {
+    const instrument = matches?.find(instrument => instrument.brokerSymbol === key);
     if (!instrument) return;
     setFilters((current) => ({ ...current, q: instrument.tradingSymbol, page: 1 }));
     setSelectionSource(instrument.brokerSymbol);
     setOpen(false);
     setGuideOpen(false);
-    setActive(0);
     onSelect(instrument);
   }
 
   return (
-    <div className="field-label min-w-0 flex-1 sm:max-w-md"
-      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-      <div className={compact ? "relative float-right flex flex-wrap justify-end gap-2" : "relative mb-3 flex flex-wrap gap-2"}>
-      <div ref={guide} className="min-w-0 flex-1"
-        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setGuideOpen(false); }}
-        onKeyDown={event => {
-          if (event.key === "Escape" && guideOpen) {
-            event.preventDefault(); setGuideOpen(false); guideButton.current?.focus();
-          }
-        }}>
-      <button ref={guideButton} type="button" aria-expanded={guideOpen} aria-controls={`${id}-guide`} className="secondary-button w-full text-xs"
-        onClick={() => { setOpen(false); setGuideOpen(value => !value); }}>{compact ? "Guide" : guideOpen ? "Hide option guide" : "Find stock / index options near spot"}</button>
-      {guideOpen && <div id={`${id}-guide`} className={`${compact ? "fixed inset-x-6 top-1/4 max-h-[60vh]" : "absolute left-0 right-0 top-full mt-1 max-h-[70vh]"} z-40 overflow-y-auto overscroll-contain rounded-xl border border-line bg-panel p-3 text-foreground shadow-xl`}><IndexOptionGuide key={exchange} exchange={exchange} selected={selected}
+    <div className="min-w-0 flex-1">
+      {!compact && <div className="mb-3 flex flex-wrap gap-2">
+      <Popover isOpen={guideOpen} onOpenChange={setGuideOpen}>
+      <Button type="button" className="secondary-button text-xs"
+        onPress={() => setOpen(false)}>{compact ? "Option guide" : "Find options near spot"}</Button>
+      <Popover.Content placement="bottom start" className="terminal-overlay max-h-[min(42rem,80dvh)] w-[min(36rem,calc(100vw-2rem))] overflow-y-auto">
+      <Popover.Dialog aria-label="Find stock and index options near spot" className="p-4">
+      <IndexOptionGuide key={exchange} exchange={exchange} selected={selected}
         onSessionExpired={onSessionExpired} onSelect={instrument => {
           setFilters({ q: instrument?.tradingSymbol ?? "", type: "ALL", expiry: "", strike: "", page: 1 });
-          setOpen(false); setActive(0); onSelect(instrument);
-        }} /></div>}
-      </div>
+          setOpen(false); onSelect(instrument);
+        }} />
+      </Popover.Dialog>
+      </Popover.Content>
+      </Popover>
       <OptionOpportunities exchange={exchange} onSessionExpired={onSessionExpired} onSelect={instrument => {
         setFilters({ q: instrument.tradingSymbol, type: "ALL", expiry: "", strike: "", page: 1 });
         setSelectionSource(instrument.brokerSymbol);
-        setOpen(false); setGuideOpen(false); setActive(0); onSelect(instrument);
+        setOpen(false); setGuideOpen(false); onSelect(instrument);
       }} />
-      </div>
-      <label htmlFor={id}>{compact ? "Contract" : "Selected contract"}</label>
-      <div className="relative mt-2">
-        <input id={id} role="combobox" aria-label="Selected contract" aria-autocomplete="list"
-          aria-expanded={expanded} aria-controls={expanded ? `${id}-list` : undefined}
-          aria-activedescendant={expanded && matches?.length ? `${id}-option-${activeIndex}` : undefined}
-          className="field w-full pr-16 uppercase" value={filters.q} maxLength={50}
+      <Popover>
+        <Button type="button" className="secondary-button text-xs">Contract filters</Button>
+        <Popover.Content placement="bottom start" className="terminal-overlay w-[min(24rem,calc(100vw-2rem))]">
+          <Popover.Dialog aria-label="Contract filters" className="grid grid-cols-2 gap-4 p-4">
+            <SelectField aria-label="Contract type" triggerClassName="mt-2" value={filters.type} onChange={(value) => change("type", value)} label="Contract type" className="col-span-2">
+              <SelectItem id="ALL" textValue="All futures/options">All futures/options</SelectItem>
+              <SelectItem id="FUT" textValue="Futures">Futures</SelectItem>
+              <SelectItem id="CE" textValue="Call options (CE)">Call options (CE)</SelectItem>
+              <SelectItem id="PE" textValue="Put options (PE)">Put options (PE)</SelectItem>
+            </SelectField>
+            <label className="field-label min-w-0">Expiry (optional)<Input aria-label="Contract expiry" type="date" className="field mt-2 w-full" value={filters.expiry} onChange={(event) => change("expiry", event.target.value)} /></label>
+            <label className="field-label min-w-0">Strike (optional)<Input aria-label="Option strike" type="number" min="0.01" step="any" className="field mt-2 w-full" value={filters.strike} onChange={(event) => change("strike", event.target.value)} /></label>
+          </Popover.Dialog>
+        </Popover.Content>
+      </Popover>
+      </div>}
+      <ComboBoxField aria-label="Selected contract" className="terminal-combobox" allowsCustomValue allowsEmptyCollection
+        items={matches ?? []} inputValue={filters.q} value={selected?.brokerSymbol ?? null} onOpenChange={setOpen}
+        onInputChange={value => { if (value !== filters.q) change("q", value); }}
+        onChange={key => { if (key !== null) select(String(key)); }}>
+      <Label className="field-label">{compact ? "Contract" : "Selected contract"}</Label>
+      <ComboBox.InputGroup className={`terminal-combobox-input ${compact ? "mt-1" : "mt-2"}`}>
+        <Input aria-label="Selected contract" name="contract-search" className="field w-full pr-16 uppercase" maxLength={50}
           placeholder="Search NIFTY, RELIANCE..." autoComplete="off" spellCheck={false}
-          onFocus={() => setOpen(true)} onChange={(event) => change("q", event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") { event.preventDefault(); setOpen(false); }
-            else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-              event.preventDefault();
-              setOpen(true);
-              setActive((index) => Math.max(0, Math.min((matches?.length ?? 1) - 1, index + (event.key === "ArrowDown" ? 1 : -1))));
-            } else if (event.key === "Enter" && expanded && matches?.length) {
-              event.preventDefault();
-              select(activeIndex);
-            }
-          }} />
-        <span className="pointer-events-none absolute right-3 top-3 rounded bg-panel px-2 py-0.5 text-[10px] text-muted">FNO</span>
-        {expanded && <div className="absolute left-0 right-0 top-full z-40 mt-1 max-h-[70vh] overflow-y-auto rounded-xl border border-line bg-panel p-3 text-foreground shadow-xl">
-          <div className="grid grid-cols-2 gap-3">
-            <label className="field-label col-span-2">Contract type<select aria-label="Contract type" className="field mt-2 w-full" value={filters.type} onChange={(event) => change("type", event.target.value)}><option value="ALL">All futures/options</option><option value="FUT">Futures</option><option value="CE">Call options (CE)</option><option value="PE">Put options (PE)</option></select></label>
-            <label className="field-label min-w-0">Expiry (optional)<input aria-label="Contract expiry" type="date" className="field mt-2 w-full min-w-0" value={filters.expiry} onChange={(event) => change("expiry", event.target.value)} /></label>
-            <label className="field-label min-w-0">Strike (optional)<input aria-label="Option strike" type="number" min="0.01" step="any" className="field mt-2 w-full min-w-0" value={filters.strike} onChange={(event) => change("strike", event.target.value)} /></label>
-          </div>
+          onFocus={() => setOpen(true)} />
+        <ComboBox.Trigger aria-label="Show matching contracts" className="px-3 text-[10px] font-medium text-muted">FNO</ComboBox.Trigger>
+      </ComboBox.InputGroup>
+        <ComboBox.Popover className="terminal-overlay max-h-[70dvh] w-[max(var(--trigger-width),min(28rem,calc(100vw-2rem)))] max-w-[calc(100vw-2rem)] overflow-y-auto p-3">
+          {q.length < 2 && <p role="status" className="mt-3 text-xs text-muted">Type at least 2 characters to search contracts.</p>}
           {loading && <p role="status" className="mt-3 text-xs text-muted">Searching Kite&apos;s instrument catalog...</p>}
-          {current?.error && <div className="mt-3"><p role="alert" className="text-xs text-negative">{current.error}</p><button type="button" className="secondary-button mt-2 text-xs" onClick={() => setRevision((value) => value + 1)}>Retry contract search</button></div>}
+          {current?.error && <div className="mt-3"><p role="alert" className="text-xs text-negative">{current.error}</p><Button type="button" className="secondary-button mt-2 text-xs" onClick={() => setRevision((value) => value + 1)}>Retry contract search</Button></div>}
           {current?.data && <p role="status" className="my-3 text-xs text-muted">{current.data.total} matching contracts · page {current.data.page}</p>}
-          <ul id={`${id}-list`} ref={list} role="listbox" aria-label="Matching contracts" className="mt-2 max-h-64 overflow-y-auto">
-            {matches?.map((instrument, index) => <li key={instrument.brokerSymbol} id={`${id}-option-${index}`}
-              role="option" aria-selected={activeIndex === index}
-              className={`cursor-pointer rounded-lg p-3 text-xs ${activeIndex === index ? "bg-accent/10" : "hover:bg-inset"}`}
-              onPointerDown={(event) => event.preventDefault()} onPointerMove={() => setActive(index)} onClick={() => select(index)}>
+          <ListBox aria-label="Matching contracts" className="mt-2 max-h-64 overflow-y-auto" items={matches ?? []}>
+            {instrument => <ListBox.Item id={instrument.brokerSymbol} textValue={instrument.tradingSymbol} className="rounded-lg p-3 text-xs">
               <span className="block break-all font-mono font-semibold">{instrument.tradingSymbol}</span>
               <span className="mt-1 block text-muted">{instrument.exchange} · {instrument.underlying} · {instrument.instrumentType} · {instrument.expiry}{instrument.strikePrice !== null ? ` · ${money(instrument.strikePrice)}` : ""} · Lot {instrument.lotSize}</span>
-            </li>)}
-          </ul>
+            </ListBox.Item>}
+          </ListBox>
           {matches && !matches.length && <p role="status" className="mt-3 text-xs text-muted">No contracts match these filters. Try another expiry, strike or type.</p>}
           {current?.data && <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className="secondary-button text-xs" disabled={filters.page === 1} onClick={() => { setFilters((value) => ({ ...value, page: value.page - 1 })); setActive(0); }}>Previous contracts</button>
-            <button type="button" className="secondary-button text-xs" disabled={!current.data.hasMore} onClick={() => { setFilters((value) => ({ ...value, page: value.page + 1 })); setActive(0); }}>Next contracts</button>
+            <Button type="button" className="secondary-button text-xs" disabled={filters.page === 1} onClick={() => setFilters((value) => ({ ...value, page: value.page - 1 }))}>Previous contracts</Button>
+            <Button type="button" className="secondary-button text-xs" disabled={!current.data.hasMore} onClick={() => setFilters((value) => ({ ...value, page: value.page + 1 }))}>Next contracts</Button>
           </div>}
           <p className="mt-3 text-[11px] text-muted">Choose an exact, unexpired contract. Catalog matches do not confirm trading eligibility or F&O market-data access.</p>
-        </div>}
-      </div>
+        </ComboBox.Popover>
+      </ComboBoxField>
     </div>
   );
 }

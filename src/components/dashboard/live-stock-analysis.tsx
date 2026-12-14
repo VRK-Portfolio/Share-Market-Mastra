@@ -1,4 +1,5 @@
 "use client";
+import { Button, Checkbox } from "../ui/controls";
 
 import { useEffect, useMemo, useState } from "react";
 import { marketAnalysisSchema, stockSymbolSchema } from "../../lib/broker/market-schemas";
@@ -61,7 +62,7 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
   const technicalSummary = displayData ? <TechnicalVerdict key={`technical:${key}:${mode}`} data={displayData} mode={mode}
     compact historyData={data ?? undefined} showPriceScenarios={false}
     forecastData={forecastData} forecastHistory={forecastHistory} forecastLoading={valid && !forecastCurrent} forecastError={forecastCurrent?.error}
-    onSessionExpired={onSessionExpired} /> : loading && <div role="status" className="panel p-5 text-sm text-muted">Checking the setup for {normalized}...</div>;
+    /> : loading && <div role="status" className="panel p-5 text-sm text-muted">Checking the setup for {normalized}...</div>;
   const missingVolumes = data?.candles.filter((candle) => candle.volume === null).length ?? 0;
   function updateUrl(nextSymbol: string, nextExchange = exchange, nextMode = mode) {
     const url = analysisLinkUrl(window.location.href, { symbol: nextSymbol, exchange: nextExchange, mode: nextMode, segment });
@@ -167,7 +168,7 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
   }, [valid, normalized, exchange, interval, segment, contract, key, autoRefresh, onSessionExpired]);
 
   return (
-    <div className="market-workspace min-w-0 space-y-3">
+    <div className="market-workspace min-w-0 space-y-5">
       <div aria-label="Selected stock analysis">
       <StockOverview
         data={displayData} symbol={symbol} exchange={exchange} mode={mode} interval={interval}
@@ -195,7 +196,7 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
       </div>
       {pendingContract && (restoreError ? <div className="space-y-2">
         <p role="alert" className="text-sm text-negative">{restoreError}</p>
-        <button type="button" className="secondary-button text-xs" onClick={() => { setRestoreError(null); setRevision(value => value + 1); }}>Retry linked contract</button>
+        <Button type="button" className="secondary-button text-xs" onClick={() => { setRestoreError(null); setRevision(value => value + 1); }}>Retry linked contract</Button>
       </div> : <p role="status" className="text-sm text-muted">Restoring {pendingContract} from the contract catalog...</p>)}
       {(data || segment === "FNO" && valid) && <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1 text-[11px]" aria-label="Market data status">
         {data && <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -204,13 +205,12 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
             : live.tick ? "Price stale · no fresh tick in 60s"
             : live.connected ? "Feed connected · waiting for a trade" : "Connecting feed · snapshot price"}</p>
           <span className="text-muted">Indicators: {data.fetchedAt ? new Date(data.fetchedAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }) : "--"} IST snapshot</span>
-          {live.error && <button type="button" className="text-accent underline underline-offset-2" onClick={live.reconnect}>Reconnect feed</button>}
+          {live.error && <Button type="button" className="text-accent underline underline-offset-2" onClick={live.reconnect}>Reconnect feed</Button>}
         </div>}
         {segment === "FNO" && valid && <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={autoRefresh} onChange={(event) => setAutoRefresh(event.target.checked)} />
+        <Checkbox isSelected={autoRefresh} onChange={(selected) => setAutoRefresh(selected)} className="flex items-center gap-2">
           Auto-refresh F&amp;O · 30s
-        </label>
+        </Checkbox>
         {refreshCurrent?.refreshing && <span role="status" className="text-muted">Refreshing...</span>}
         </div>}
         {live.error && <p role="alert" className="w-full break-words text-negative">{live.error}</p>}

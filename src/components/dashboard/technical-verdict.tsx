@@ -4,7 +4,6 @@ import { useEffect, useId, useState } from "react";
 import { calculateTechnicalVerdict } from "../../lib/market/technical-verdict";
 import type { AnalysisMode, MarketAnalysis } from "../../lib/market/types";
 import { decimal, money } from "./format";
-import { OrderReview } from "./order-review";
 import { ShortTermPriceScenarios } from "./short-term-price-scenarios";
 import { TradeCalculator } from "./trade-calculator";
 import { EntryTiming } from "./entry-timing";
@@ -16,9 +15,9 @@ import { verdictTimingContext } from "../../lib/market/verdict-duration";
 import { TradeTiming } from "./trade-timing";
 import type { PaperReferencePlan } from "./paper-order-form";
 
-export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, forecastLoading, forecastError, onSessionExpired, paper = false,
+export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, forecastLoading, forecastError, paper = false,
   compact = false, historyData, holdingEntryPrice, onReferencePlanChange, showPriceScenarios = true }: {
-  data: MarketAnalysis; mode: AnalysisMode; onSessionExpired: () => void;
+  data: MarketAnalysis; mode: AnalysisMode;
   forecastData: MarketAnalysis | null; forecastLoading: boolean; forecastError?: string;
   forecastHistory: FifteenMinuteHistory | null;
   paper?: boolean;
@@ -131,8 +130,7 @@ export function TechnicalVerdict({ data, mode, forecastData, forecastHistory, fo
     {showPriceScenarios && <ShortTermPriceScenarios data={forecastData} loading={forecastLoading} error={forecastError} collapsed />}
     </details>}
     {!paper && holdingEntryPrice === undefined && <details className="workspace-details mt-3">
-    <summary>Review order &amp; position size</summary>
-    <OrderReview key={`${data.fetchedAt}:${mode}`} recommendation={verdict} onSessionExpired={onSessionExpired} />
+    <summary>Position size calculator</summary>
     <TradeCalculator result={verdict} source="TECHNICAL" />
     </details>}
   </section>;

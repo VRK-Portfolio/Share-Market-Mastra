@@ -1,7 +1,8 @@
 "use client";
 
+import { Button, Dialog, Input } from "../ui/controls";
+
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { optionIndexListSchema } from "../../lib/broker/fno-guide-schemas";
 import { optionOpportunityRequestSchema, optionOpportunityResponseSchema } from "../../lib/broker/option-opportunity-schemas";
 import type { OptionOpportunity } from "../../lib/broker/option-opportunity-schemas";
@@ -16,25 +17,20 @@ type Props = {
 };
 
 export function OptionOpportunities(props: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (open) dialog.current?.showModal();
-  }, [open]);
   return <>
-    <button type="button" className="secondary-button text-xs" aria-haspopup="dialog"
-      onClick={() => setOpen(true)}>Contract opportunities</button>
-    {open && createPortal(<dialog ref={dialog} aria-labelledby={titleId} onClose={() => setOpen(false)}
-      className="fixed inset-0 m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-4xl overflow-y-auto rounded-2xl border border-line bg-panel p-5 text-xs normal-case tracking-normal text-foreground shadow-xl backdrop:bg-black/50">
+    <Button type="button" className="secondary-button text-xs" aria-haspopup="dialog"
+      onClick={() => setOpen(true)}>Contract opportunities</Button>
+    <Dialog open={open} onOpenChange={setOpen} aria-labelledby={titleId} className="max-w-4xl text-xs normal-case tracking-normal">
       <div className="flex items-start justify-between gap-3">
         <h2 id={titleId} className="text-lg font-semibold">Index option opportunities · {props.exchange}</h2>
-        <button type="button" className="secondary-button text-xs" onClick={() => dialog.current?.close()}>Close</button>
+        <Button type="button" className="secondary-button text-xs" onClick={() => setOpen(false)}>Close</Button>
       </div>
-      <OpportunityScan key={props.exchange} {...props} onSelect={instrument => {
-        props.onSelect(instrument); dialog.current?.close();
-      }} />
-    </dialog>, document.body)}
+      {open && <OpportunityScan key={props.exchange} {...props} onSelect={instrument => {
+        props.onSelect(instrument); setOpen(false);
+      }} />}
+    </Dialog>
   </>;
 }
 
@@ -148,7 +144,7 @@ function OpportunityScan({ exchange, onSelect, onSessionExpired }: Props) {
         ["ratePercent", "Annual risk-free rate (%)", -20, 50],
         ["dividendPercent", "Annual dividend yield (%)", 0, 50],
       ] as const).map(([field, label, min, max]) => <label key={field} className="field-label">{label}
-        <input type="number" step="any" min={min} max={max} className="field mt-1 w-full" value={draft[field]} disabled={busy}
+        <Input type="number" step="any" min={min} max={max} className="field mt-1 w-full" value={draft[field]} disabled={busy}
           onChange={event => {
             setDraft(previous => ({ ...previous, [field]: event.target.value }));
             setRows([]); setErrors([]); setStatus("Assumptions changed. Run a new scan.");
@@ -157,8 +153,8 @@ function OpportunityScan({ exchange, onSelect, onSessionExpired }: Props) {
     </div>
     <p className="mt-2 text-muted">Editable assumptions apply to every index. Change them and rescan as needed. Target and stop are model exit levels, not submitted orders.</p>
     <div className="mt-3 flex flex-wrap gap-2">
-      <button type="button" className="secondary-button" disabled={busy} onClick={() => { void scan(); }}>Rescan index options</button>
-      {busy && <button type="button" className="secondary-button" onClick={() => controller.current?.abort()}>Stop scan</button>}
+      <Button type="button" className="secondary-button" disabled={busy} onClick={() => { void scan(); }}>Rescan index options</Button>
+      {busy && <Button type="button" className="secondary-button" onClick={() => controller.current?.abort()}>Stop scan</Button>}
     </div>
     <div className="mt-4 rounded-lg border border-line p-3 text-muted">
       <p><strong className="text-foreground">Model estimates, not actual win rates or guaranteed profit.</strong> Ranking uses risk-neutral probability of a gross profit when exiting at the target, stop, or expiry. It is not a forecast of market direction or an entry approval.</p>
@@ -166,9 +162,9 @@ function OpportunityScan({ exchange, onSelect, onSessionExpired }: Props) {
     </div>
     <p role="status" aria-live="polite" className="mt-3 text-muted">{status}</p>
     <div className="mt-3 grid grid-cols-2 gap-3">
-      <label className="field-label">Minimum model profit probability (%)<input type="number" min="0" max="100" step="1"
+      <label className="field-label">Minimum model profit probability (%)<Input type="number" min="0" max="100" step="1"
         className="field mt-1 w-full" value={minimum} onChange={event => setMinimum(event.target.value)} /></label>
-      <label className="field-label">Filter index / contract<input type="search" className="field mt-1 w-full" value={search}
+      <label className="field-label">Filter index / contract<Input type="search" className="field mt-1 w-full" value={search}
         onChange={event => setSearch(event.target.value)} placeholder="NIFTY, SENSEX..." /></label>
     </div>
     {!validMinimum && <p role="alert" className="mt-2 text-negative">Enter a probability from 0 to 100.</p>}
@@ -190,11 +186,11 @@ function OpportunityScan({ exchange, onSelect, onSessionExpired }: Props) {
             {current ? " · Fresh snapshot" : " · Stale: refresh before selection"}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className="secondary-button" disabled={!current} onClick={() => {
+            <Button type="button" className="secondary-button" disabled={!current} onClick={() => {
               if (!fresh(row, Date.now())) { setNow(Date.now()); setErrors(previous => [...previous, "Quote expired. Refresh this underlying before selection."]); return; }
               onSelect(row.instrument);
-            }}>Select contract</button>
-            <button type="button" className="secondary-button" disabled={busy} onClick={() => { void scan(row.instrument.underlying); }}>Refresh underlying</button>
+            }}>Select contract</Button>
+            <Button type="button" className="secondary-button" disabled={busy} onClick={() => { void scan(row.instrument.underlying); }}>Refresh underlying</Button>
           </div>
         </article>;
       })}

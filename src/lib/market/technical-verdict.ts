@@ -216,6 +216,6 @@ export function calculateTechnicalVerdict(analysis: MarketAnalysis, mode: Analys
   }
   Object.assign(result, levels);
   result.reasons.push("Entry is the reference price rounded to tick size; risk is at least 1.5xATR, with targets at 2R and 3R.");
-  if (!analysis.instrument) result.reasons.push("CASH levels use paise precision; the order review verifies the exchange's actual tick size.");
+  if (!analysis.instrument) result.reasons.push("CASH levels use paise precision; verify the exchange's tradable tick size before using these reference prices.");
   return result;
 }

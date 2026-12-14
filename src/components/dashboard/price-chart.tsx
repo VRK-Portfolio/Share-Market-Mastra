@@ -1,5 +1,7 @@
 "use client";
 
+import { Button, Checkbox } from "../ui/controls";
+
 import { useState } from "react";
 import type { Candle, Interval, MarketAnalysis, Overlay } from "../../lib/market/types";
 import { decimal, money, timeLabel } from "./format";
@@ -48,11 +50,11 @@ export function PriceChart({ data, interval, onInterval }: {
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-3">
         <div><h2 id="chart-title" className="text-sm font-semibold">Price action</h2><p className="mt-1 text-[11px] text-muted">{data ? `${data.symbol} · ${data.exchange} · ${candles.length} candles` : "Candles, volume & overlays"}</p></div>
         <div className="flex gap-1 rounded-lg border border-line bg-inset p-1" aria-label="Candle interval">
-          {intervalOptions.map((option) => <button key={option.value} type="button" onClick={() => { setHovered(null); onInterval(option.value); }} aria-pressed={option.value === interval} className={`rounded-md px-4 py-1.5 font-mono text-xs transition-colors ${option.value === interval ? "bg-accent text-white shadow-sm" : "text-muted hover:text-foreground"}`}>{option.label}</button>)}
+          {intervalOptions.map((option) => <Button key={option.value} type="button" onClick={() => { setHovered(null); onInterval(option.value); }} aria-pressed={option.value === interval} className={`rounded-md px-4 py-1.5 font-mono text-xs transition-colors ${option.value === interval ? "bg-accent text-white shadow-sm" : "text-muted hover:text-foreground"}`}>{option.label}</Button>)}
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-[11px]">
-        <div className="flex flex-wrap gap-4">{(Object.keys(overlays) as (keyof typeof overlays)[]).map((key) => <label key={key} className="flex cursor-pointer items-center gap-2 text-muted"><input type="checkbox" className="size-3 accent-accent" checked={overlays[key]} onChange={() => setOverlays((current) => ({ ...current, [key]: !current[key] }))} /><span className="h-0.5 w-3" style={{ backgroundColor: overlayColors[key] }} />{key === "vwap" ? "VWAP" : key === "ema20" ? "EMA 20" : "SuperTrend"}</label>)}</div>
+        <div className="flex flex-wrap gap-4">{(Object.keys(overlays) as (keyof typeof overlays)[]).map((key) =>         <Checkbox key={key} isSelected={overlays[key]} onChange={() => setOverlays((current) => ({ ...current, [key]: !current[key] }))} className="flex cursor-pointer items-center gap-2 text-muted"><span className="h-0.5 w-3" style={{ backgroundColor: overlayColors[key] }} />{key === "vwap" ? "VWAP" : key === "ema20" ? "EMA 20" : "SuperTrend"}</Checkbox>)}</div>
         <p className="flex flex-wrap gap-3 font-mono text-muted">{selected ? <><span>O <b className="text-foreground">{decimal(selected.open)}</b></span><span>H <b className="text-foreground">{decimal(selected.high)}</b></span><span>L <b className="text-foreground">{decimal(selected.low)}</b></span><span>C <b className="text-foreground">{decimal(selected.close)}</b></span></> : "OHLC -- / -- / -- / --"}</p>
       </div>
       <div className="relative mx-3 mb-2 min-h-[240px]">

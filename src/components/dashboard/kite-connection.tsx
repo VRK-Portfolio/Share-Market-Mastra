@@ -1,12 +1,14 @@
 "use client";
 
+import { Button, Dialog } from "../ui/controls";
+
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 
 export function KiteConnection({ connected, onConnectionChange }: {
   connected: boolean; onConnectionChange: (connected: boolean) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
   const pending = useRef(false);
   const revision = useRef(0);
   const [checking, setChecking] = useState(true);
@@ -65,25 +67,24 @@ export function KiteConnection({ connected, onConnectionChange }: {
   }
   return <div className="flex flex-col items-end gap-1">
     <div className="flex items-center gap-2">
-      {connected && <span role="status" className="text-xs font-medium text-positive">Kite connected</span>}
-      <button type="button" className="secondary-button text-xs" disabled={checking || busy}
-        onClick={connected ? () => { void mutate("DELETE"); } : () => { setError(""); dialog.current?.showModal(); }}>
+      {connected && <span role="status" className="hidden text-xs font-medium text-positive sm:inline">Kite connected</span>}
+      <Button type="button" className="secondary-button text-xs" disabled={checking || busy}
+        onClick={connected ? () => { void mutate("DELETE"); } : () => { setError(""); setOpen(true); }}>
         <Icon name={connected ? "logout" : "link"} className="size-4" />
         {checking ? "Checking Kite..." : busy ? "Please wait..." : connected ? "Disconnect" : "Connect Kite"}
-      </button>
+      </Button>
     </div>
-    {error && <p role="alert" className="max-w-72 text-xs text-negative">{error}</p>}
-    <dialog ref={dialog} aria-labelledby="kite-title"
-      className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl border border-line bg-panel p-6 text-foreground shadow-xl backdrop:bg-black/50">
+    {error && <p role="alert" className="max-w-[min(18rem,60vw)] text-xs text-negative">{error}</p>}
+    <Dialog open={open} onOpenChange={setOpen} dismissable={!busy} aria-labelledby="kite-title" className="max-w-md">
       <div className="mb-4 flex items-center justify-between gap-4">
         <h2 id="kite-title" className="text-lg font-semibold">Connect to Kite</h2>
-        <button type="button" className="icon-button" aria-label="Close Kite connection" disabled={busy} onClick={() => dialog.current?.close()}><Icon name="close" className="size-4" /></button>
+        <Button type="button" className="icon-button" aria-label="Close Kite connection" disabled={busy} onClick={() => setOpen(false)}><Icon name="close" className="size-4" /></Button>
       </div>
       <p className="mb-5 text-sm leading-6 text-muted">Sign in securely with Zerodha. Your password and TOTP are entered only on Kite. Live and historical data require the Connect subscription.</p>
-      <button type="button" className="primary-button text-sm" disabled={busy} onClick={() => { void mutate("POST"); }}>{busy ? "Connecting..." : "Continue to Kite"}</button>
+      <Button type="button" className="primary-button text-sm" disabled={busy} onClick={() => { void mutate("POST"); }}>{busy ? "Connecting..." : "Continue to Kite"}</Button>
       <details className="workspace-details mt-4 text-xs"><summary>One-time server setup</summary>
         <p className="mt-2 leading-relaxed text-muted">Set KITE_API_KEY, KITE_API_SECRET, KITE_SESSION_SECRET and KITE_REDIRECT_URI on the server. Register the same callback URL in your Kite developer app. Daily Kite login is required.</p>
       </details>
-    </dialog>
+    </Dialog>
   </div>;
 }
