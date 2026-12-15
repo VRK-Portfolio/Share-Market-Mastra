@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { createElement as element } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ComboBox } from "@heroui/react";
+import { ComboBox, toast } from "@heroui/react";
+import { fillPaperOrder, newPaperAccount } from "../src/lib/market/paper-trading.ts";
 import ts from "typescript";
 
 const source = await readFile(new URL("../src/components/ui/controls.tsx", import.meta.url), "utf8");
@@ -11,7 +12,7 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText.replace(/from "([^"]+)"/g, (_, specifier) => `from "${import.meta.resolve(specifier)}"`);
 const controlsModule = `data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`;
-const { Button, Checkbox, ComboBoxField, Fieldset, Input, SelectField, SelectItem } = await import(controlsModule);
+const { Button, Checkbox, ComboBoxField, Fieldset, Input, NumberField, SelectField, SelectItem } = await import(controlsModule);
 const pagerSource = await readFile(new URL("../src/components/dashboard/paper-pager.tsx", import.meta.url), "utf8");
 const pagerCompiled = ts.transpileModule(pagerSource, {
   compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -32,9 +33,12 @@ const compileForm = (reactModule) => ts.transpileModule(formSource, {
 });
 const { PaperOrderForm } = await import(`data:text/javascript;base64,${Buffer.from(compileForm()).toString("base64")}`);
 const hooksModule = `data:text/javascript;base64,${Buffer.from(`
-  let state = [], cursor = 0;
-  export function reset() { state = []; cursor = 0; }
+  let state = [], cursor = 0, effects = [];
+  export function reset() { state = []; cursor = 0; effects = []; }
   export function begin() { cursor = 0; }
+  export function useCallback(callback) { return callback; }
+  export function useEffect(effect) { effects.push(effect); }
+  export function runEffects() { const pending = effects; effects = []; return pending.map(effect => effect()); }
   export function useState(initial) {
     const index = cursor++;
     if (!(index in state)) state[index] = initial;
@@ -45,6 +49,12 @@ const hooksModule = `data:text/javascript;base64,${Buffer.from(`
 const formHooks = await import(hooksModule);
 const { PaperOrderForm: InteractivePaperOrderForm } = await import(
   `data:text/javascript;base64,${Buffer.from(compileForm(hooksModule)).toString("base64")}`);
+const paperHookUrl = new URL("../src/components/dashboard/use-paper-trading.ts", import.meta.url);
+const paperHookCompiled = ts.transpileModule(await readFile(paperHookUrl, "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText.replace(/from "([^"]+)"/g, (_, specifier) => `from "${specifier === "react" ? hooksModule
+  : specifier.startsWith(".") ? new URL(`${specifier}.ts`, paperHookUrl).href : import.meta.resolve(specifier)}"`);
+const { usePaperTrading: renderPaperTrading } = await import(`data:text/javascript;base64,${Buffer.from(paperHookCompiled).toString("base64")}`);
 
 function findElement(tree, predicate) {
   if (!tree || typeof tree !== "object") return undefined;
@@ -57,6 +67,7 @@ test("locked trading fieldsets propagate disabled state to HeroUI controls, incl
     element(Fieldset, { disabled: false },
       element(Button, { disabled: false }, "Review order"),
       element(Input, { name: "quantity", type: "number", disabled: false }),
+      element(NumberField, { label: "Units", value: 25, minValue: 25, step: 25, isDisabled: false }),
       element(SelectField, { label: "Execution", value: "PAPER", onChange() {}, disabled: false },
         element(SelectItem, { id: "PAPER", textValue: "Paper" }, "Paper")),
       element(Checkbox, { isDisabled: false }, "Authorize order"),
@@ -80,6 +91,25 @@ test("HeroUI input adapter preserves native form submission and numeric validati
   }));
   for (const attribute of ['name="quantity"', 'type="number"', 'required=""', 'min="25"', 'step="25"', 'value="50"']) {
     assert.ok(html.includes(attribute), `Missing ${attribute}`);
+  }
+});
+
+test("HeroUI number fields render accessible text inputs and non-submitting steppers with lot and tick limits", () => {
+  for (const [label, value, minimum, step] of [["Units", 25, 25, 25], ["Target", 125.95, 0.05, 0.05]]) {
+    const html = renderToStaticMarkup(element(NumberField, {
+      label, "aria-label": label, value, minValue: minimum, step,
+      formatOptions: { useGrouping: false, maximumFractionDigits: 2 },
+    }));
+    assert.match(html, /data-slot="number-field"/);
+    assert.match(html, /data-slot="number-field-input"/);
+    assert.doesNotMatch(html, /type="number"/);
+    assert.ok(html.includes(`value="${value}"`));
+    const buttons = html.match(/<button\b[^>]*>/g) ?? [];
+    assert.equal(buttons.length, 2);
+    assert.ok(buttons.every(button => /type="button"/.test(button)));
+    assert.equal(/\bdisabled=""/.test(buttons[0]), value === minimum);
+    assert.match(buttons[0], /slot="decrement"/);
+    assert.match(buttons[1], /slot="increment"/);
   }
 });
 
@@ -172,17 +202,17 @@ test("paper order entry preserves custom prices, rejects blank protection and al
   const render = () => { formHooks.begin(); return InteractivePaperOrderForm(props); };
   let tree = render();
   const input = label => findElement(tree, node => node.props?.["aria-label"] === label);
-  input("Target price (INR)").props.onChange({ target: { value: "220" } });
-  input("Stop-loss price (INR)").props.onChange({ target: { value: "180" } });
+  input("Target price (INR)").props.onChange(220);
+  input("Stop-loss price (INR)").props.onChange(180);
   props.quote = { ...props.quote, price: 200 };
   tree = render();
-  assert.equal(input("Target price (INR)").props.value, "220");
-  assert.equal(input("Stop-loss price (INR)").props.value, "180");
+  assert.equal(input("Target price (INR)").props.value, 220);
+  assert.equal(input("Stop-loss price (INR)").props.value, 180);
   tree.props.onSubmit({ preventDefault() {} });
   assert.deepEqual(instructions[0].protection, { targetPrice: 220, stopPrice: 180 });
   await Promise.resolve();
   tree = render();
-  input("Target price (INR)").props.onChange({ target: { value: "" } });
+  input("Target price (INR)").props.onChange(NaN);
   tree = render();
   tree.props.onSubmit({ preventDefault() {} });
   assert.equal(instructions.length, 1);
@@ -194,4 +224,52 @@ test("paper order entry preserves custom prices, rejects blank protection and al
   assert.equal(instructions.length, 2);
   assert.equal(instructions[1].protection, undefined);
   await Promise.resolve();
+});
+
+test("paper BUY and SELL show a toast only after their saved fill is confirmed, never for failed or missing fills", async (t) => {
+  const now = Date.parse("2026-11-17T10:30:00+05:30");
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "setTimeout", () => 0);
+  const previousWindow = globalThis.window;
+  const previousDocument = globalThis.document;
+  globalThis.window = new EventTarget();
+  globalThis.document = Object.assign(new EventTarget(), { hidden: false });
+  t.after(() => {
+    if (previousWindow === undefined) delete globalThis.window; else globalThis.window = previousWindow;
+    if (previousDocument === undefined) delete globalThis.document; else globalThis.document = previousDocument;
+  });
+  const notification = t.mock.method(toast, "success", () => "paper-test-toast");
+  const selection = { symbol: "INFY", exchange: "NSE", product: "MIS", segment: "CASH" };
+  let snapshot, confirmResponse;
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    if (options?.method !== "POST") return Response.json(snapshot);
+    const command = JSON.parse(options.body);
+    return new Promise(resolve => { confirmResponse = () => {
+      if (command.quantity === 2) { resolve(Response.json({ error: "Insufficient virtual cash." }, { status: 400 })); return; }
+      if (command.quantity !== 3) snapshot = { ...snapshot, revision: snapshot.revision + 1,
+        account: fillPaperOrder(snapshot.account, { ...selection, price: 125, tradeTime: now },
+          command.side, command.quantity, now, command.operationId, "MARKET", { costAware: true, slippage: false }) };
+      resolve(Response.json(snapshot));
+    }; });
+  });
+  for (const [side, quantity] of [["BUY", 1], ["SELL", 1], ["BUY", 2], ["SELL", 3]]) {
+    formHooks.reset();
+    snapshot = { accountId: "a".repeat(64), revision: 0, account: newPaperAccount(), syncedAt: new Date(now).toISOString() };
+    const paper = renderPaperTrading(true, () => assert.fail("Unexpected session expiry"));
+    const cleanup = formHooks.runEffects();
+    await paper.refresh();
+    const previousCount = notification.mock.callCount();
+    const pending = paper.submit({ type: "TRADE", ...selection, side, quantity });
+    assert.equal(notification.mock.callCount(), previousCount, "Must not toast while the request is pending");
+    confirmResponse();
+    const confirmed = await pending;
+    assert.equal(confirmed, quantity === 1);
+    assert.equal(notification.mock.callCount(), previousCount + (confirmed ? 1 : 0));
+    if (confirmed) {
+      const { arguments: [title, options] } = notification.mock.calls.at(-1);
+      assert.equal(title, `Paper ${side} completed`);
+      assert.match(options.description, /1 INFY at INR 125\.00/);
+    }
+    cleanup.forEach(dispose => dispose?.());
+  }
 });

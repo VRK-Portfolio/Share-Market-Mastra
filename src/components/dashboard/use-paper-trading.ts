@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "@heroui/react";
 import { paperSnapshotSchema } from "../../lib/market/paper-trading";
 import type { PaperInstruction, PaperSnapshot } from "../../lib/market/paper-trading";
 
@@ -89,12 +90,16 @@ export function usePaperTrading(connected: boolean, onSessionExpired: () => void
       latest.current = next;
       setSnapshot(next); setCanTrade(true); setSyncError("");
       refreshNeeded = false;
-      setMessage(fill
+      const successMessage = fill
         ? `Paper ${fill.side} filled: ${fill.quantity} ${fill.symbol} at INR ${(fill.price / 100).toFixed(2)}. Saved to MongoDB; no real order was sent.`
         : instruction.type === "RESET" ? "Paper account reset to INR 1,00,000 in MongoDB."
         : instruction.type === "PLACE" ? "Paper order saved. Automatic execution requires this terminal to remain open and connected."
         : instruction.type === "CANCEL" ? "Paper order cancelled; any reserved cash was released."
-        : "Paper automation processed the verified price. Review order statuses and fills below.");
+        : "Paper automation processed the verified price. Review order statuses and fills below.";
+      setMessage(successMessage);
+      if (instruction.type === "TRADE" && fill) {
+        toast.success(`Paper ${fill.side} completed`, { description: successMessage });
+      }
       return true;
     } catch (error) {
       if (mounted.current) {

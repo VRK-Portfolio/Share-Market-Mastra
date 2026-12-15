@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { ToastNotifications } from "../components/ui/controls";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -27,7 +28,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: `try{var t=localStorage.getItem('terminal-theme');document.documentElement.classList.toggle('dark',t!=='light')}catch{document.documentElement.classList.add('dark')}` }} />
       </head>
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">{children}<ToastNotifications /></body>
     </html>
   );
 }
