@@ -119,13 +119,11 @@ export function PaperTrading({ connected, onSessionExpired, segment = "CASH", wo
     const priceError = paperQuoteError(quote);
     if (priceError || quote.tradeTime === null) { setFormError(priceError ?? "Wait for a live price."); return; }
     if (!Number.isSafeInteger(units) || units < 1) { setFormError("Enter a positive whole-share quantity."); return; }
-    let fees: number;
     try {
-      fees = paperCharges(Math.round(quote.price * 100) * units, quote, side).total;
+      paperCharges(Math.round(quote.price * 100) * units, quote, side);
     } catch (error) {
       setFormError(error instanceof Error ? error.message : "Unable to estimate exit charges."); return;
     }
-    if (!window.confirm(`PAPER ONLY: ${side} ${units} ${quote.symbol} (${quote.exchange}, ${quote.product})?\nFill price ${money(quote.price)}, captured when clicked, without slippage. Remaining protection is retained/resized where valid. Estimated charges ${money(fees / 100)} include flat Rs20 brokerage plus taxes/levies. No real order.`)) return;
     void submit({ type: "TRADE", symbol: quote.symbol, exchange: quote.exchange, product: quote.product,
       ...(quote.segment === "FNO" ? { segment: "FNO" } : {}), side, quantity: units,
       clickedQuote: { price: quote.price, tradeTime: quote.tradeTime },

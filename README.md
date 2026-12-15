@@ -336,6 +336,8 @@ synchronization or live prices. A rejected or unconfirmed order never shows a
 successful fill; inspect the displayed reason instead of repeatedly submitting.
 Confirmed manual BUY/SELL fills also show a HeroUI success toast with the saved
 quantity, symbol and fill price, including when closing a paper position.
+Closing a paper position also submits without a confirmation popup. Account reset
+still requires confirmation because it deletes paper positions and trade history.
 
 For CASH stocks, MIS permits longs and collateral-backed shorts; CNC permits buys and exits
 against this paper account's holdings only. New CASH MIS longs and shorts reserve 20%
