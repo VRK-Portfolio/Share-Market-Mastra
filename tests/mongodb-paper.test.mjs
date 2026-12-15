@@ -314,7 +314,65 @@ test("server fetches execution prices and persists fills, basis and realized cas
   assert.ok(upstream.mock.calls.every((call) => !String(call.arguments[0]).includes("/order/")));
 });
 
-test("Kite browser tick markers use server REST prices, reject stale quotes and cannot fabricate trigger fills", async t => {
+test("manual clicked quotes fill BUY and SELL at the captured price with fees, independently of REST prices", async t => {
+  const settings = { price: 100, segment: "CASH" };
+  market(t, settings);
+  let state = await load();
+  for (const [segment, side] of [["CASH", "BUY"], ["CASH", "SELL"], ["FNO", "BUY"], ["FNO", "SELL"]]) {
+    settings.segment = segment;
+    const identity = {
+      symbol: segment === "CASH" ? "ADANIPORTS" : "TEST99NOVFUT", segment,
+      product: segment === "CASH" ? "MIS" : "NRML",
+    };
+    const count = state.account.fills.length;
+    for (const price of [125, 130]) {
+      const command = trade(state, { ...identity, side, protection: undefined, clickedQuote: { price, tradeTime: now } });
+      const response = await POST(request(command));
+      assert.equal(response.status, 200);
+      state = paperSnapshotSchema.parse(await response.json());
+      const fill = state.account.fills.at(-1);
+      assert.equal(fill.price, price * 100);
+      assert.equal(fill.quoteTime, now);
+      assert.ok(fill.fees > 0);
+      const retry = await POST(request(command));
+      assert.equal(retry.status, 200);
+      assert.equal((await retry.json()).account.fills.length, state.account.fills.length);
+    }
+    assert.equal(state.account.positions[0].basis, 255_000);
+    const response = await POST(request(trade(state, { ...identity, side: side === "BUY" ? "SELL" : "BUY",
+      quantity: 20, protection: undefined, clickedQuote: { price: 140, tradeTime: now } })));
+    assert.equal(response.status, 200);
+    state = paperSnapshotSchema.parse(await response.json());
+    const fills = state.account.fills.slice(count);
+    assert.equal(fills[2].price, 14_000);
+    assert.equal(state.account.positions.length, 0);
+    assert.equal(fills.reduce((sum, fill) => sum + fill.realized, 0),
+      (side === "BUY" ? 25_000 : -25_000) - fills.reduce((sum, fill) => sum + fill.fees, 0));
+  }
+});
+
+test("clicked paper quotes retain freshness, price, contract and server-quote validation", async t => {
+  const settings = { price: 100 };
+  market(t, settings);
+  const initial = await load();
+  for (const clickedQuote of [
+    { price: 125, tradeTime: now - 60_001 }, { price: 125, tradeTime: now + 5001 },
+    { price: 0, tradeTime: now }, { price: -1, tradeTime: now },
+    { price: 125, tradeTime: null }, { price: 125, tradeTime: now, balance: 100_000 },
+  ]) {
+    assert.equal((await POST(request(trade(initial, { protection: undefined, clickedQuote })))).status, 400);
+  }
+  settings.stale = true;
+  assert.equal((await POST(request(trade(initial, { protection: undefined,
+    clickedQuote: { price: 125, tradeTime: now } })))).status, 400);
+  settings.stale = false;
+  settings.segment = "FNO";
+  assert.equal((await POST(request(trade(initial, { symbol: "TEST99NOVFUT", segment: "FNO", product: "NRML",
+    protection: undefined, clickedQuote: { price: 125.03, tradeTime: now } })))).status, 400);
+  assert.equal((await load()).account.fills.length, 0);
+});
+
+test("Kite browser tick markers without clicked quotes use server REST prices and reject stale quotes", async t => {
   const settings = { price: 100 };
   market(t, settings);
   const initial = await load();

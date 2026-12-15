@@ -21,15 +21,36 @@ const { PaperPager } = await import(`data:text/javascript;base64,${Buffer.from(p
 const formUrl = new URL("../src/components/dashboard/paper-order-form.tsx", import.meta.url);
 const formSource = await readFile(formUrl, "utf8");
 const selectionStub = `data:text/javascript;base64,${Buffer.from("export const TradingInstrumentSelection = () => null;").toString("base64")}`;
-const formCompiled = ts.transpileModule(formSource, {
+const compileForm = (reactModule) => ts.transpileModule(formSource, {
   compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText.replace(/from "([^"]+)"/g, (_, specifier) => {
-  const resolved = specifier === "../ui/controls" ? controlsModule
+  const resolved = specifier === "react" && reactModule ? reactModule
+    : specifier === "../ui/controls" ? controlsModule
     : specifier === "./trading-instrument-selection" ? selectionStub
       : specifier.startsWith(".") ? new URL(`${specifier}.ts`, formUrl).href : import.meta.resolve(specifier);
   return `from "${resolved}"`;
 });
-const { PaperOrderForm } = await import(`data:text/javascript;base64,${Buffer.from(formCompiled).toString("base64")}`);
+const { PaperOrderForm } = await import(`data:text/javascript;base64,${Buffer.from(compileForm()).toString("base64")}`);
+const hooksModule = `data:text/javascript;base64,${Buffer.from(`
+  let state = [], cursor = 0;
+  export function reset() { state = []; cursor = 0; }
+  export function begin() { cursor = 0; }
+  export function useState(initial) {
+    const index = cursor++;
+    if (!(index in state)) state[index] = initial;
+    return [state[index], value => { state[index] = typeof value === "function" ? value(state[index]) : value; }];
+  }
+  export function useRef(initial) { return useState({ current: initial })[0]; }
+`).toString("base64")}`;
+const formHooks = await import(hooksModule);
+const { PaperOrderForm: InteractivePaperOrderForm } = await import(
+  `data:text/javascript;base64,${Buffer.from(compileForm(hooksModule)).toString("base64")}`);
+
+function findElement(tree, predicate) {
+  if (!tree || typeof tree !== "object") return undefined;
+  if (predicate(tree)) return tree;
+  return [tree.props?.children].flat(Infinity).map(child => findElement(child, predicate)).find(Boolean);
+}
 
 test("locked trading fieldsets propagate disabled state to HeroUI controls, including nested groups", () => {
   const html = renderToStaticMarkup(element(Fieldset, { disabled: true },
@@ -100,4 +121,77 @@ test("paper order value uses contract units, not an extra lot multiplier, and wi
   assert.equal(renderValue({ quote: null }), "--");
   assert.equal(renderValue({ unavailable: "Waiting for a fresh live price." }), "--");
   assert.equal(renderValue({ quote: { ...selection, price: Infinity } }), "--");
+});
+
+test("paper order entry displays live defaults and submits side-specific protection without a browser dialog", async (t) => {
+  const now = Date.parse("2026-11-17T10:30:00+05:30");
+  t.mock.method(Date, "now", () => now);
+  const selection = { symbol: "INFY", exchange: "NSE", product: "MIS" };
+  for (const side of ["BUY", "SELL"]) {
+    formHooks.reset();
+    const instructions = [];
+    const props = {
+      selection, quote: { ...selection, price: 100, tradeTime: now }, unavailable: null,
+      onSelection() {}, disabled: false, busy: false, disabledReason: null, submitError: "", submitMessage: "",
+      async submit(instruction) { instructions.push(instruction); return true; }, onSessionExpired() {}, account: null,
+    };
+    const render = () => { formHooks.begin(); return InteractivePaperOrderForm(props); };
+    let tree = render();
+    const input = label => findElement(tree, node => node.props?.["aria-label"] === label);
+    assert.equal(input("Target price (INR)").props.value, 102);
+    assert.equal(input("Stop-loss price (INR)").props.value, 95);
+    props.quote = { ...props.quote, price: 200 };
+    tree = render();
+    assert.equal(input("Target price (INR)").props.value, 204);
+    assert.equal(input("Stop-loss price (INR)").props.value, 190);
+    if (side === "BUY") tree.props.onSubmit({ preventDefault() {} });
+    else findElement(tree, node => node.props?.className?.includes("paper-sell-button")).props.onClick();
+    assert.equal(instructions.length, 1);
+    assert.equal(instructions[0].side, side);
+    assert.deepEqual(instructions[0].clickedQuote, { price: 200, tradeTime: now });
+    props.quote = { ...props.quote, price: 300 };
+    tree = render();
+    assert.deepEqual(instructions[0].clickedQuote, { price: 200, tradeTime: now });
+    assert.deepEqual(instructions[0].protection, side === "BUY"
+      ? { targetPrice: 204, stopPrice: 190 } : { targetPrice: 196, stopPrice: 210 });
+    await Promise.resolve();
+  }
+});
+
+test("paper order entry preserves custom prices, rejects blank protection and allows protection to be disabled", async (t) => {
+  const now = Date.parse("2026-11-17T10:30:00+05:30");
+  t.mock.method(Date, "now", () => now);
+  formHooks.reset();
+  const selection = { symbol: "INFY", exchange: "NSE", product: "MIS" };
+  const instructions = [];
+  const props = {
+    selection, quote: { ...selection, price: 100, tradeTime: now }, unavailable: null,
+    onSelection() {}, disabled: false, busy: false, disabledReason: null, submitError: "", submitMessage: "",
+    async submit(instruction) { instructions.push(instruction); return true; }, onSessionExpired() {}, account: null,
+  };
+  const render = () => { formHooks.begin(); return InteractivePaperOrderForm(props); };
+  let tree = render();
+  const input = label => findElement(tree, node => node.props?.["aria-label"] === label);
+  input("Target price (INR)").props.onChange({ target: { value: "220" } });
+  input("Stop-loss price (INR)").props.onChange({ target: { value: "180" } });
+  props.quote = { ...props.quote, price: 200 };
+  tree = render();
+  assert.equal(input("Target price (INR)").props.value, "220");
+  assert.equal(input("Stop-loss price (INR)").props.value, "180");
+  tree.props.onSubmit({ preventDefault() {} });
+  assert.deepEqual(instructions[0].protection, { targetPrice: 220, stopPrice: 180 });
+  await Promise.resolve();
+  tree = render();
+  input("Target price (INR)").props.onChange({ target: { value: "" } });
+  tree = render();
+  tree.props.onSubmit({ preventDefault() {} });
+  assert.equal(instructions.length, 1);
+  tree = render();
+  assert.equal(findElement(tree, node => node.props?.role === "alert").props.children, "Enter valid target and stop-loss prices.");
+  findElement(tree, node => node.type === Checkbox).props.onChange(false);
+  tree = render();
+  tree.props.onSubmit({ preventDefault() {} });
+  assert.equal(instructions.length, 2);
+  assert.equal(instructions[1].protection, undefined);
+  await Promise.resolve();
 });

@@ -18,7 +18,7 @@ import { money } from "./format";
 import { Icon } from "./icons";
 import { paperPriceKey, paperSegment } from "../../lib/market/paper-instruments";
 import { regularMarketSession } from "../../lib/market/market-session";
-import { paperCharges, paperExecutionPrice } from "../../lib/market/paper-costs";
+import { paperCharges } from "../../lib/market/paper-costs";
 
 const sections = [
   ["trade", "Trade"], ["positions", "Positions"], ["orders", "Orders"], ["history", "History"], ["account", "Account"],
@@ -117,18 +117,18 @@ export function PaperTrading({ connected, onSessionExpired, segment = "CASH", wo
     if (!quote || paper.busy || !paper.canTrade || !account) return;
     setFormError("");
     const priceError = paperQuoteError(quote);
-    if (priceError) { setFormError(priceError); return; }
+    if (priceError || quote.tradeTime === null) { setFormError(priceError ?? "Wait for a live price."); return; }
     if (!Number.isSafeInteger(units) || units < 1) { setFormError("Enter a positive whole-share quantity."); return; }
     let fees: number;
     try {
-      const price = paperExecutionPrice(quote.price, side, quote.instrument?.tickSize);
-      fees = paperCharges(Math.round(price * 100) * units, quote, side).total;
+      fees = paperCharges(Math.round(quote.price * 100) * units, quote, side).total;
     } catch (error) {
       setFormError(error instanceof Error ? error.message : "Unable to estimate exit charges."); return;
     }
-    if (!window.confirm(`PAPER ONLY: ${side} ${units} ${quote.symbol} (${quote.exchange}, ${quote.product})?\nIndicative price ${money(quote.price)}. Remaining protection is retained/resized where valid. Estimated charges ${money(fees / 100)} include flat Rs20 brokerage plus taxes/levies; 0.05% adverse slippage applies. No real order.`)) return;
+    if (!window.confirm(`PAPER ONLY: ${side} ${units} ${quote.symbol} (${quote.exchange}, ${quote.product})?\nFill price ${money(quote.price)}, captured when clicked, without slippage. Remaining protection is retained/resized where valid. Estimated charges ${money(fees / 100)} include flat Rs20 brokerage plus taxes/levies. No real order.`)) return;
     void submit({ type: "TRADE", symbol: quote.symbol, exchange: quote.exchange, product: quote.product,
       ...(quote.segment === "FNO" ? { segment: "FNO" } : {}), side, quantity: units,
+      clickedQuote: { price: quote.price, tradeTime: quote.tradeTime },
       ...(quote.quoteProof ? { quoteProof: quote.quoteProof } : {}) });
   }
   const currentPositionPage = Math.min(positionPage, Math.max(0, positions.length - 1));

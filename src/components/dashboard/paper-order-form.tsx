@@ -7,7 +7,8 @@ import { paperQuoteError, positionKey } from "../../lib/market/paper-trading";
 import type { PaperAccount, PaperInstruction, PaperQuote } from "../../lib/market/paper-trading";
 import type { FnoInstrument } from "../../lib/broker/instrument-schemas";
 import { paperSegment } from "../../lib/market/paper-instruments";
-import { paperCharges, paperExecutionPrice } from "../../lib/market/paper-costs";
+import { paperCharges } from "../../lib/market/paper-costs";
+import { paperDefaultProtection } from "../../lib/market/paper-orders";
 import { TradingInstrumentSelection } from "./trading-instrument-selection";
 import { money } from "./format";
 
@@ -23,17 +24,21 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
   const lotSize = selection.instrument?.lotSize ?? 1;
   const segment = paperSegment(selection);
   const key = positionKey(selection);
-  const [draft, setDraft] = useState({ key, quantity: String(lotSize), target: "", stop: "" });
-  if (draft.key !== key) setDraft({ key, quantity: String(lotSize), target: "", stop: "" });
+  const [draft, setDraft] = useState<{ key: string; quantity: string; target: string | null; stop: string | null }>({
+    key, quantity: String(lotSize), target: null, stop: null,
+  });
+  if (draft.key !== key) setDraft({ key, quantity: String(lotSize), target: null, stop: null });
   const [protect, setProtect] = useState(true);
   const [error, setError] = useState("");
-  const [outcome, setOutcome] = useState<"idle" | "cancelled" | "failed" | "success">("idle");
+  const [outcome, setOutcome] = useState<"idle" | "failed" | "success">("idle");
   const [submittingSide, setSubmittingSide] = useState<"BUY" | "SELL" | null>(null);
   const submitting = useRef(false);
   const pending = busy || submittingSide !== null;
   const holding = account?.positions.find(position => positionKey(position) === key);
   const option = selection.instrument?.instrumentType === "CE" || selection.instrument?.instrumentType === "PE";
   const sellUnavailable = option && !(holding && holding.quantity > 0);
+  const buyProtection = paperDefaultProtection(!unavailable ? quote?.price : undefined, "BUY", selection.instrument?.tickSize);
+  const sellProtection = paperDefaultProtection(!unavailable ? quote?.price : undefined, "SELL", selection.instrument?.tickSize);
   const units = Number(draft.quantity);
   const notional = quote ? Math.round(quote.price * 100) * units : null;
   const orderValue = !unavailable && selection.symbol && (segment !== "FNO" || selection.instrument) &&
@@ -57,21 +62,18 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
       setError("Close no more than the open quantity; close first before reversing direction."); return;
     }
     const problem = paperQuoteError(quote);
-    if (!quote || problem) { setError(problem ?? "Wait for a live price."); return; }
+    if (!quote || quote.tradeTime === null || problem) { setError(problem ?? "Wait for a live price."); return; }
+    const defaults = side === "BUY" ? buyProtection : sellProtection;
     const protection = !reducing && protect
-      ? paperProtectionSchema.safeParse({ targetPrice: Number(draft.target), stopPrice: Number(draft.stop) }) : null;
+      ? paperProtectionSchema.safeParse({
+        targetPrice: draft.target === null ? defaults?.targetPrice : Number(draft.target),
+        stopPrice: draft.stop === null ? defaults?.stopPrice : Number(draft.stop),
+      }) : null;
     if (protection && !protection.success) { setError("Enter valid target and stop-loss prices."); return; }
-    let fees: number;
     try {
-      const price = paperExecutionPrice(quote.price, side, selection.instrument?.tickSize);
-      fees = paperCharges(Math.round(price * 100) * units, selection, side).total;
+      paperCharges(Math.round(quote.price * 100) * units, selection, side);
     } catch (error) {
       setError(error instanceof Error ? error.message : "Unable to estimate paper charges."); return;
-    }
-    if (!window.confirm(`PAPER ONLY: MARKET ${side} ${units} ${selection.symbol} (${selection.exchange}, ${selection.product})?\n${protection?.success
-      ? `Target: ${money(protection.data.targetPrice)} · Stop-loss: ${money(protection.data.stopPrice)}\n`
-      : "No new protection attached. Existing linked protection is retained/resized.\n"}Estimated charges: ${money(fees / 100)}, including flat Rs20 brokerage plus taxes/levies. Final charges use the executed price. Adverse slippage of 0.05% applies. Exits need an open, connected terminal with fresh prices. No real broker order.`)) {
-      setOutcome("cancelled"); return;
     }
     submitting.current = true;
     setSubmittingSide(side);
@@ -79,17 +81,20 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
       const success = await submit({ type: "TRADE", symbol: selection.symbol, exchange: selection.exchange, product: selection.product,
         ...(segment === "FNO" ? { segment: "FNO" } : {}), side, quantity: units,
         ...(quote.quoteProof ? { quoteProof: quote.quoteProof } : {}),
+        clickedQuote: { price: quote.price, tradeTime: quote.tradeTime },
         ...(protection?.success ? { protection: protection.data } : {}) });
       setOutcome(success ? "success" : "failed");
     } catch (error) {
       setError(`${error instanceof Error ? error.message : "Paper submission failed."} Check balance and history before retrying.`);
     } finally { submitting.current = false; setSubmittingSide(null); }
   }
-  const feedback = error || (outcome !== "cancelled" ? submitError : "") ||
+  const feedback = error || submitError ||
     (outcome === "failed" ? "Order not confirmed. Check balance and history before retrying." : "");
   const priceField = (label: string, field: "target" | "stop") => <label className="field-label">{label}
     <Input aria-label={label} type="number" min={selection.instrument?.tickSize ?? 0.01} step={selection.instrument?.tickSize ?? 0.01}
-      className="field mt-1 w-full" value={draft[field]} onChange={event => setDraft(previous => ({ ...previous, [field]: event.target.value }))} />
+      className="field mt-1 w-full"
+      value={draft[field] ?? (field === "target" ? buyProtection?.targetPrice : buyProtection?.stopPrice) ?? ""}
+      onChange={event => setDraft(previous => ({ ...previous, [field]: event.target.value }))} />
   </label>;
 
   return <form noValidate className="paper-order-form" aria-label="Paper order entry"
@@ -115,18 +120,26 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
         <Checkbox isSelected={protect} onChange={setProtect} className="flex flex-row">Target + stop-loss</Checkbox>
         <span className="text-[10px] text-muted">Optional</span>
       </div>
-      {protect && <div className="paper-form-grid">
-        {priceField("Target price (INR)", "target")}{priceField("Stop-loss price (INR)", "stop")}
-      </div>}
+      {protect && <>
+        <p className="text-[11px] text-muted">Defaults: 2% target, 5% stop-loss from the current price, rounded to the nearest tick.
+          {" "}BUY levels are shown below; edited prices apply as entered for either side.</p>
+        <div className="paper-form-grid">
+          {priceField("Target price (INR)", "target")}{priceField("Stop-loss price (INR)", "stop")}
+        </div>
+        {!sellUnavailable && <p className="text-[11px] text-muted">
+          SELL defaults: target {money(sellProtection?.targetPrice ?? null)}, stop-loss {money(sellProtection?.stopPrice ?? null)}.
+        </p>}
+      </>}
     </div>
     <div className="paper-order-actions" aria-label="Paper order actions" aria-busy={pending}>
       {pending ? <p role="status" className="text-xs text-accent">Updating paper account. Do not submit again.</p>
         : feedback ? <p role="alert" className="text-xs text-negative">{feedback}</p>
-        : outcome === "cancelled" ? <p role="status" className="text-xs text-muted">Cancelled. No order submitted.</p>
         : submitMessage ? <p role="status" className="text-xs text-positive">{submitMessage}</p>
         : disabled && disabledReason ? <p role="status" className="text-xs text-warning">{disabledReason}</p>
         : unavailable && selection.symbol ? <p role="status" className="text-xs text-warning">{unavailable}</p> : null}
       {sellUnavailable && !feedback && !pending && !disabled && !unavailable && <p className="text-[11px] text-muted">SELL closes owned options only.</p>}
+      <p className="text-[11px] text-muted">Paper only. Fills use the displayed price when clicked, without slippage. Rs20 brokerage per fill plus taxes.
+        {" "}Automatic exits require an open, connected terminal with fresh prices.</p>
       <div className="grid grid-cols-2 gap-2">
         <Button type="submit" className="paper-trade-button paper-buy-button w-full"
           disabled={disabled || pending || !!unavailable}>{submittingSide === "BUY" ? "Submitting..." : "Paper BUY"}</Button>

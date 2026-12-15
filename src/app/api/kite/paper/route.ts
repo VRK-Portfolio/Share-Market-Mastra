@@ -2,7 +2,7 @@ import { brokerErrorResponse, brokerJson, BrokerHttpError, requireBrokerSession 
 import { getFnoInstruments, getOrderInstrument } from "../../../../lib/broker/instruments.ts";
 import { brokerFnoQuoteSchema, brokerQuoteSchema } from "../../../../lib/broker/market-schemas.ts";
 import { isSameOrigin, sessionResponseHeaders } from "../../../../lib/broker/session.ts";
-import { fillPaperOrder, newPaperAccount, paperCommandSchema, PaperTradingError, positionKey } from "../../../../lib/market/paper-trading.ts";
+import { fillPaperOrder, newPaperAccount, paperCommandSchema, paperQuoteError, PaperTradingError, positionKey } from "../../../../lib/market/paper-trading.ts";
 import { cancelPaperOrder, paperOrderPriceReady, paperSquareOffDue, placePaperOrder, processPaperOrders } from "../../../../lib/market/paper-orders.ts";
 import { activePaperOrder } from "../../../../lib/market/paper-order-schemas.ts";
 import { paperAccountIdentity } from "../../../../lib/paper/identity.ts";
@@ -47,7 +47,7 @@ export async function POST(request: Request) {
   let body: unknown;
   try { body = await request.json(); } catch { return reply({ error: "Send valid JSON paper instructions." }, 400); }
   const parsed = paperCommandSchema.safeParse(body);
-  if (!parsed.success) return reply({ error: "Send valid paper instructions, quantity, account revision and operation ID. Client prices or account balances are not accepted." }, 400);
+  if (!parsed.success) return reply({ error: "Send valid paper instructions, quantity, account revision and operation ID. Only a valid clicked quote is accepted for manual paper pricing; account balances cannot be supplied." }, 400);
   const command = parsed.data;
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(45_000)]);
   try {
@@ -85,15 +85,20 @@ export async function POST(request: Request) {
           costAware: true, tickSize: instrument.tickSize, deferEntries: dueExit,
         });
       } else {
+        const verifiedQuote = {
+          symbol: command.symbol, exchange: command.exchange, product: command.product, segment, instrument: instrument.contract,
+          ...execution,
+        };
+        const quoteError = paperQuoteError(verifiedQuote, Date.now());
+        if (quoteError) throw new PaperTradingError(quoteError);
         const existing = account.positions.find((item) => positionKey(item) === positionKey(command));
         if (command.protection && existing && Math.sign(existing.quantity) !== (command.side === "BUY" ? 1 : -1)) {
           throw new PaperTradingError("Attach target/stop protection to an entry, not a closing trade.");
         }
         account = fillPaperOrder(current.account, {
-          symbol: command.symbol, exchange: command.exchange, product: command.product, segment, instrument: instrument.contract,
-          ...execution,
+          ...verifiedQuote, ...(command.clickedQuote ?? {}),
         }, command.side, command.quantity, Date.now(), command.operationId, "MARKET", {
-          costAware: true, tickSize: instrument.tickSize, protection: command.protection,
+          costAware: true, slippage: !command.clickedQuote, tickSize: instrument.tickSize, protection: command.protection,
         });
       }
     }

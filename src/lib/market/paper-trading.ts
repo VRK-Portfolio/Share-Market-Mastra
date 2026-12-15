@@ -61,6 +61,7 @@ export const paperCommandSchema = z.discriminatedUnion("type", [
   z.object({
     ...commandFields, ...paperIdentityFields, type: z.literal("TRADE"), side: z.enum(["BUY", "SELL"]), quantity: positiveInteger,
     quoteProof: z.literal("kite:verify-rest").optional(),
+    clickedQuote: z.object({ price: paperProtectionSchema.shape.targetPrice, tradeTime: positiveInteger }).strict().optional(),
     protection: paperProtectionSchema.optional(),
   }).strict(),
   z.object({ ...commandFields, type: z.literal("PLACE"), order: paperOrderRequestSchema }).strict(),
@@ -118,17 +119,19 @@ export function fillPaperOrder(
   account: PaperAccount, quote: PaperQuote, side: "BUY" | "SELL", quantity: number,
   now = Date.now(), id = crypto.randomUUID(),
   reason: z.infer<typeof fillSchema>["reason"] = "MARKET",
-  options: { costAware?: boolean; tickSize?: number; limitPrice?: number; protection?: PaperProtection } = {},
+  options: { costAware?: boolean; slippage?: boolean; tickSize?: number; limitPrice?: number; protection?: PaperProtection } = {},
 ): PaperAccount {
   const error = paperQuoteError(quote, now);
   if (error) throw new PaperTradingError(error);
   const existingPosition = account.positions.find(position => positionKey(position) === positionKey(quote));
   const contractError = paperContractError(quote, quantity, side,
     !!existingPosition && Math.sign(existingPosition.quantity) !== (side === "BUY" ? 1 : -1),
-    [...(options.limitPrice === undefined ? [] : [options.limitPrice]),
+    [...(options.slippage === false ? [quote.price] : []),
+      ...(options.limitPrice === undefined ? [] : [options.limitPrice]),
       ...(options.protection ? [options.protection.targetPrice, options.protection.stopPrice] : [])], now);
   if (contractError) throw new PaperTradingError(contractError);
-  const fillPrice = options.costAware ? paperExecutionPrice(quote.price, side, options.tickSize ?? quote.instrument?.tickSize, options.limitPrice) : quote.price;
+  const fillPrice = options.costAware && options.slippage !== false
+    ? paperExecutionPrice(quote.price, side, options.tickSize ?? quote.instrument?.tickSize, options.limitPrice) : quote.price;
   const order = fillSchema.parse({
     symbol: quote.symbol, exchange: quote.exchange, product: quote.product, id, side, quantity,
     ...(quote.segment === "FNO" ? { segment: "FNO", instrument: quote.instrument } : {}),

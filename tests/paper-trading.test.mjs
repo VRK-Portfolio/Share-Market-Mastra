@@ -17,12 +17,12 @@ const fill = (account, side, quantity, changes = {}, time = now) =>
 const limit = { symbol: "ADANIPORTS", exchange: "NSE", product: "MIS", side: "BUY", quantity: 10, kind: "LIMIT", limitPrice: 100 };
 const process = (account, price, at = now) => processPaperOrders(account, { ...quote, price, tradeTime: at }, at);
 
-test("paper protection defaults put target and stop 5% on the correct side with cash/contract tick rounding", () => {
-  assert.deepEqual(paperDefaultProtection(100, "BUY"), { targetPrice: 105, stopPrice: 95 });
-  assert.deepEqual(paperDefaultProtection(100, "SELL"), { targetPrice: 95, stopPrice: 105 });
-  assert.deepEqual(paperDefaultProtection(123.45, "BUY"), { targetPrice: 129.62, stopPrice: 117.28 });
-  assert.deepEqual(paperDefaultProtection(123.45, "SELL", 0.05), { targetPrice: 117.3, stopPrice: 129.6 });
-  assert.deepEqual(paperDefaultProtection(100.2, "BUY", 0.1), { targetPrice: 105.2, stopPrice: 95.2 });
+test("paper protection defaults put the target 2% and stop 5% on the correct side with cash/contract tick rounding", () => {
+  assert.deepEqual(paperDefaultProtection(100, "BUY"), { targetPrice: 102, stopPrice: 95 });
+  assert.deepEqual(paperDefaultProtection(100, "SELL"), { targetPrice: 98, stopPrice: 105 });
+  assert.deepEqual(paperDefaultProtection(123.45, "BUY"), { targetPrice: 125.92, stopPrice: 117.28 });
+  assert.deepEqual(paperDefaultProtection(123.45, "SELL", 0.05), { targetPrice: 121, stopPrice: 129.6 });
+  assert.deepEqual(paperDefaultProtection(100.2, "BUY", 0.1), { targetPrice: 102.2, stopPrice: 95.2 });
   for (const price of [undefined, NaN, Infinity, 0, -100, Number.MAX_SAFE_INTEGER, 0.01]) {
     assert.equal(paperDefaultProtection(price, "BUY"), null);
   }
