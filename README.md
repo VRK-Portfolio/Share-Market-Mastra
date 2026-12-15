@@ -320,6 +320,8 @@ defaults, with SELL defaults displayed underneath. Untouched defaults update
 with the live price and use the submitted side; manually edited prices are
 preserved and submitted as entered. Draft quantity and prices reset when the
 instrument/product changes and persist when minimized or switching tabs.
+Quantity/units, target and stop-loss use HeroUI NumberField controls with
+increment/decrement buttons; units step by lot size and prices by whole rupees (INR 1).
 Server-side price, funding, contract and short-selling checks remain enforced.
 Entry target/stop protection is optional: clear **Target + stop-loss**
 to submit without new protection. Existing linked exits are retained/resized.
@@ -332,6 +334,8 @@ Submission progress, validation/server rejections and confirmed
 results appear beside Paper BUY/SELL in the compact form. Disabled actions explain missing connection, account
 synchronization or live prices. A rejected or unconfirmed order never shows a
 successful fill; inspect the displayed reason instead of repeatedly submitting.
+Confirmed manual BUY/SELL fills also show a HeroUI success toast with the saved
+quantity, symbol and fill price, including when closing a paper position.
 
 For CASH stocks, MIS permits longs and collateral-backed shorts; CNC permits buys and exits
 against this paper account's holdings only. New CASH MIS longs and shorts reserve 20%

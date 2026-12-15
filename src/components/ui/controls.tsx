@@ -8,12 +8,18 @@ import {
   Label,
   ListBox,
   Modal,
+  NumberField as HeroNumberField,
   Select,
+  Toast,
 } from "@heroui/react";
 import { createContext, useContext } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 const DisabledContext = createContext(false);
+
+export function ToastNotifications() {
+  return <Toast.Provider placement="top end" className="z-[90]" />;
+}
 
 export function Fieldset({ disabled, children, ...props }: ComponentProps<"fieldset">) {
   const inheritedDisabled = useContext(DisabledContext);
@@ -24,6 +30,21 @@ export function Fieldset({ disabled, children, ...props }: ComponentProps<"field
 export function Input({ disabled, ...props }: ComponentProps<typeof HeroInput>) {
   const inheritedDisabled = useContext(DisabledContext);
   return <HeroInput {...props} disabled={disabled || inheritedDisabled} />;
+}
+
+export function NumberField({ label, className = "", isDisabled, ...props }: Omit<ComponentProps<typeof HeroNumberField>, "children" | "className"> & {
+  label: string;
+  className?: string;
+}) {
+  const inheritedDisabled = useContext(DisabledContext);
+  return <HeroNumberField {...props} isDisabled={isDisabled || inheritedDisabled} className={`min-w-0 ${className}`}>
+    <Label className="field-label">{label}</Label>
+    <HeroNumberField.Group className="field w-full grid-cols-[1.75rem_minmax(0,1fr)_1.75rem] px-0">
+      <HeroNumberField.DecrementButton className="w-7" />
+      <HeroNumberField.Input className="w-full px-2 text-sm" />
+      <HeroNumberField.IncrementButton className="w-7" />
+    </HeroNumberField.Group>
+  </HeroNumberField>;
 }
 
 export function ComboBoxField({ isDisabled, ...props }: ComponentProps<typeof HeroComboBox>) {

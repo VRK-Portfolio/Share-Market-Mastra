@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Button, Checkbox, Input } from "../ui/controls";
+import { Button, Checkbox, NumberField } from "../ui/controls";
 import { paperProtectionSchema } from "../../lib/market/paper-order-schemas";
 import { paperQuoteError, positionKey } from "../../lib/market/paper-trading";
 import type { PaperAccount, PaperInstruction, PaperQuote } from "../../lib/market/paper-trading";
@@ -90,12 +90,13 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
   }
   const feedback = error || submitError ||
     (outcome === "failed" ? "Order not confirmed. Check balance and history before retrying." : "");
-  const priceField = (label: string, field: "target" | "stop") => <label className="field-label">{label}
-    <Input aria-label={label} type="number" min={selection.instrument?.tickSize ?? 0.01} step={selection.instrument?.tickSize ?? 0.01}
-      className="field mt-1 w-full"
-      value={draft[field] ?? (field === "target" ? buyProtection?.targetPrice : buyProtection?.stopPrice) ?? ""}
-      onChange={event => setDraft(previous => ({ ...previous, [field]: event.target.value }))} />
-  </label>;
+  const priceField = (label: string, field: "target" | "stop") => <NumberField label={label} aria-label={label}
+    minValue={1} step={1}
+    formatOptions={{ useGrouping: false, maximumFractionDigits: 2 }}
+    value={draft[field] === null
+      ? (field === "target" ? buyProtection?.targetPrice : buyProtection?.stopPrice) ?? NaN
+      : draft[field] === "" ? NaN : Number(draft[field])}
+    onChange={value => setDraft(previous => ({ ...previous, [field]: Number.isNaN(value) ? "" : String(value) }))} />;
 
   return <form noValidate className="paper-order-form" aria-label="Paper order entry"
     onSubmit={event => { event.preventDefault(); void place("BUY"); }}>
@@ -106,10 +107,10 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
       <span className="font-mono">{quote ? `Price ${money(quote.price)}` : selection.symbol ? "Waiting for price" : "--"}</span>
     </div>
     <div className="paper-form-grid">
-      <label className="field-label">{segment === "FNO" ? "Units" : "Quantity"}
-        <Input id="paper-quantity" aria-label="Paper quantity" className="field mt-1 w-full" type="number" min={lotSize} step={lotSize}
-          required value={draft.quantity} onChange={event => setDraft(previous => ({ ...previous, quantity: event.target.value }))} />
-      </label>
+      <NumberField id="paper-quantity" label={segment === "FNO" ? "Units" : "Quantity"} aria-label="Paper quantity"
+        minValue={lotSize} step={lotSize} isRequired formatOptions={{ useGrouping: false, maximumFractionDigits: 0 }}
+        value={draft.quantity === "" ? NaN : Number(draft.quantity)}
+        onChange={value => setDraft(previous => ({ ...previous, quantity: Number.isNaN(value) ? "" : String(value) }))} />
       <div className="paper-order-value">
         <span className="field-label">Value (excl. fees)</span>
         <output aria-label="Estimated paper order value">{money(orderValue)}</output>
