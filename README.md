@@ -289,35 +289,46 @@ The launcher flags paused automation or errors for review. Closing the terminal
 still stops automatic execution as described below.
 Connect Kite and use the panel's own stock picker, exchange and MIS/CNC selector
 to stream a specific stock independently of the analysis panel. Enter a quantity,
-optionally enter target/stop prices and confirm **Paper BUY** or **Paper SELL**. These actions never call the broker order
+review the optional target/stop prices and click **Paper BUY** or **Paper SELL** to submit directly without a confirmation popup. These actions never call the broker order
 endpoint and work independently of advisory verdicts. The authenticated server
-verifies CASH equity metadata and fetches a fresh Kite REST execution quote.
-Browser WebSocket ticks carry only a `kite:verify-rest` marker: they cannot sign
-or authorize their own price. Automation also rechecks the quote on the server
+verifies CASH equity metadata and fetches a fresh Kite REST quote.
+Manual BUY/SELL and close actions capture the displayed price and its quote timestamp
+at the click and submit that frozen `clickedQuote` for the paper fill. The saved
+fill, fees, collateral and realized P&L use that price without simulated slippage,
+not a previous entry, an averaged entry or a later REST price. Repeated entries
+still combine into an average position basis; each fill retains its own click price.
+This is a client-selected simulation price, not a server-authenticated execution price.
+Browser WebSocket ticks carry only a `kite:verify-rest` marker, not a signed price.
+Automation rechecks the quote on the server
 before a fill; a stale REST timestamp can pause a trigger even if a browser tick
 looks fresh. The obsolete signed-proof feed path is removed; unsupported price
-proofs are rejected. No browser-edited price is trusted. Stale or missing REST
+proofs are rejected. Stale or missing REST
 timestamps block execution with or without the browser marker.
 User-entered limit, trigger, target and stop prices are instructions, never execution
-prices. Client-authored execution prices, balances and fill timestamps are not accepted. The displayed price
-is indicative and the final simulated execution can differ. Quotes must be
+prices. Client balances and fill timestamps are not accepted. Only manual paper
+trades accept the explicit clicked-price snapshot; automated and older clients'
+fills continue to use fresh server prices and modeled slippage. Both clicked
+and REST quotes must be
 same-day and at most 60 seconds old, rounded to paise, during weekday
 09:15-15:30 IST sessions. Fresh quotes are still required on exchange holidays;
 no holiday calendar is inferred.
 
-The paper form leaves target/stop inputs empty. Enter the prices manually for the
-intended BUY/SELL direction; no suggested prices are populated. Draft quantity and
-prices reset when the instrument/product changes and persist when minimized or
-switching tabs. Confirmation shows entered protection and estimated charges.
+The paper form defaults to a 2% target and 5% stop-loss from the current live
+price, rounded to the instrument's tick size. BUY uses a target above and stop
+below the current price; SELL reverses these directions. The inputs show BUY
+defaults, with SELL defaults displayed underneath. Untouched defaults update
+with the live price and use the submitted side; manually edited prices are
+preserved and submitted as entered. Draft quantity and prices reset when the
+instrument/product changes and persist when minimized or switching tabs.
 Server-side price, funding, contract and short-selling checks remain enforced.
-Entry target/stop protection is optional: clear **Attach target + stop-loss**
+Entry target/stop protection is optional: clear **Target + stop-loss**
 to submit without new protection. Existing linked exits are retained/resized.
 Risk budgets, daily loss and indicator/depth/timing agreement are informational
 only, not entry requirements. Detailed risk budgets remain on the risk/performance
 page, not in the compact order form. Execution prices, supplied protection, funds
 and contract rules are rechecked server-side.
 Cash available and leveraged margin are not risk budget.
-Submission progress, validation/server rejections, cancellation and confirmed
+Submission progress, validation/server rejections and confirmed
 results appear beside Paper BUY/SELL in the compact form. Disabled actions explain missing connection, account
 synchronization or live prices. A rejected or unconfirmed order never shows a
 successful fill; inspect the displayed reason instead of repeatedly submitting.
@@ -331,7 +342,7 @@ submission. This fixed paper margin is not verified broker/stock eligibility.
 Entry basis and reserved collateral are stored separately: P&L uses the full
 quantity and actual entry price, never a discounted share price. Opposite trades reduce a position and realize
 P&L; close a position before reversing it. New portfolio fills apply estimated
-fees and adverse slippage as described below; existing fills are not rewritten.
+fees; automatic fills also apply adverse slippage as described below. Existing fills are not rewritten.
 There is no liquidity modelling, maintenance-margin check or margin-call liquidation. Leverage magnifies
 losses as well as gains relative to reserved cash. New MIS entries stop at **15:20 IST**. With automatic execution enabled,
 MIS positions square off at the first fresh regular-session price at/after 15:20.
@@ -455,7 +466,9 @@ The ticket creates market orders only. The existing paper engine still processes
 previously saved Limit/GTT/bracket instructions; Orders can inspect and cancel them.
 The following describes retained engine behavior, not additional entry controls:
 
-- **Market:** immediate simulated fill at a verified live price.
+- **Market:** manual simulated fill at the captured click price after server
+  freshness, instrument and funding checks; requests without a clicked quote use
+  the verified live server price with modeled slippage.
 - **Limit (day):** BUY only at/below the limit; SELL only at/above it. MIS limits
   expire at 15:20 IST; CNC day limits expire at 15:30 IST.
 - **GTT trigger + limit:** CNC only; an at/above or at/below trigger activates
@@ -621,8 +634,9 @@ placing/cancelling unfilled orders or setting protection does not debit brokerag
 Risk sizing uses the full quantity's fixed and variable charges, not one-share
 fees multiplied by quantity.
 
-Fills retain **0.05% adverse slippage per side**, rounded in the adverse direction
-to the instrument tick. Limit prices are respected. Entry fees reduce
+Automatic fills and requests without a clicked quote retain **0.05% adverse
+slippage per side**, rounded in the adverse direction to the instrument tick.
+Manual clicked-price fills have no slippage. Limit prices are respected. Entry fees reduce
 cash and net realized P&L immediately; closing fills realize gross P&L less exit
 fees. Basis excludes fees, and completed-cycle P&L includes all entry/exit fees.
 Existing `ESTIMATED_V1` (0.10% turnover fee) and legacy cost-free fills retain

@@ -15,11 +15,12 @@ export function paperDefaultProtection(price: number | undefined, side: "BUY" | 
   const tick = cents(tickSize);
   if (!Number.isFinite(price) || !Number.isSafeInteger(entry) || entry <= 0 ||
     !Number.isSafeInteger(tick) || tick <= 0 || Math.abs(tickSize * 100 - tick) > 1e-6) return null;
-  const upper = Math.round(entry * 1.05 / tick) * tick;
-  const lower = Math.round(entry * 0.95 / tick) * tick;
-  if (![upper, lower].every(Number.isSafeInteger) || lower <= 0 || lower >= entry || upper <= entry) return null;
-  return side === "BUY" ? { targetPrice: upper / 100, stopPrice: lower / 100 }
-    : { targetPrice: lower / 100, stopPrice: upper / 100 };
+  const direction = side === "BUY" ? 1 : -1;
+  const target = Math.round(entry * (1 + direction * 0.02) / tick) * tick;
+  const stop = Math.round(entry * (1 - direction * 0.05) / tick) * tick;
+  if (![target, stop].every(value => Number.isSafeInteger(value) && value > 0) ||
+    direction * (target - entry) <= 0 || direction * (entry - stop) <= 0) return null;
+  return { targetPrice: target / 100, stopPrice: stop / 100 };
 }
 function protectionValid(protection: PaperProtection, long: boolean, reference: number) {
   if (!(long ? protection.stopPrice < reference && reference < protection.targetPrice
