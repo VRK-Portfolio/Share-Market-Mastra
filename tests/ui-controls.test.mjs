@@ -188,6 +188,46 @@ test("paper order entry displays live defaults and submits side-specific protect
   }
 });
 
+test("F&O form submits instrument-specific protection and keeps opening timing advisory", async (t) => {
+  const now = Date.parse("2026-11-17T09:20:00+05:30");
+  t.mock.method(Date, "now", () => now);
+  for (const [instrumentType, side, protection] of [
+    ["CE", "BUY", { targetPrice: 120, stopPrice: 90 }],
+    ["PE", "BUY", { targetPrice: 120, stopPrice: 90 }],
+    ["FUT", "SELL", { targetPrice: 99, stopPrice: 100.5 }],
+  ]) {
+    formHooks.reset();
+    const instrument = {
+      exchange: "NSE", tradingSymbol: `TEST${instrumentType}`, underlying: "NIFTY",
+      brokerSymbol: `NFO:TEST${instrumentType}`, instrumentType, expiry: "2026-11-26",
+      strikePrice: instrumentType === "FUT" ? null : 25000, lotSize: 25, tickSize: 0.05,
+    };
+    const selection = { symbol: instrument.tradingSymbol, exchange: "NSE", segment: "FNO", product: "MIS", instrument };
+    const instructions = [];
+    const props = {
+      selection, quote: { ...selection, price: 100, tradeTime: now }, unavailable: null, now,
+      onSelection() {}, disabled: false, busy: false, disabledReason: null, submitError: "", submitMessage: "",
+      async submit(instruction) { instructions.push(instruction); return true; }, onSessionExpired() {}, account: null,
+    };
+    formHooks.begin();
+    const tree = InteractivePaperOrderForm(props);
+    const html = renderToStaticMarkup(element(PaperOrderForm, props));
+    assert.match(html, /Observe the opening range/);
+    assert.match(html, /No universally best time or optimal percentage/);
+    assert.match(html, /0.5% of account equity/);
+    assert.match(html, instrumentType === "FUT" ? /1% target, 0.5% stop-loss/ : /20% target, 10% stop-loss/);
+    if (side === "BUY") tree.props.onSubmit({ preventDefault() {} });
+    else findElement(tree, node => node.props?.className?.includes("paper-sell-button")).props.onClick();
+    assert.equal(instructions.length, 1);
+    assert.equal(instructions[0].quantity, 25);
+    assert.deepEqual(instructions[0].protection, protection);
+    await Promise.resolve();
+    const carry = renderToStaticMarkup(element(PaperOrderForm, { ...props, selection: { ...selection, product: "NRML" } }));
+    assert.match(carry, /intraday exit times are not mandatory/);
+    assert.doesNotMatch(carry, /Observe the opening range/);
+  }
+});
+
 test("paper order entry preserves custom prices, rejects blank protection and allows protection to be disabled", async (t) => {
   const now = Date.parse("2026-11-17T10:30:00+05:30");
   t.mock.method(Date, "now", () => now);

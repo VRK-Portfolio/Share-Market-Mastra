@@ -3,7 +3,6 @@
 import { useCallback, useState } from "react";
 import { Header } from "./header";
 import { Icon } from "./icons";
-import { KitePortfolio } from "./kite-portfolio";
 import { LiveStockAnalysis } from "./live-stock-analysis";
 import { PaperTrading } from "./paper-trading";
 import type { MarketSegment } from "../../lib/market/types";
@@ -41,13 +40,12 @@ export function Dashboard({ terminalExpiresAt, segment = "CASH", initialSelectio
           <div>
             <p className="eyebrow">{segment === "FNO" ? "Derivatives" : "Research & analysis"}</p>
             <h1 className="app-page-title">{segment === "FNO" ? "Futures & options" : "Trading workspace"}</h1>
-            <p className="app-page-description">{segment === "FNO" ? "Explore contracts, evaluate setups and manage your next move." : "A clearer view of the markets. Research stocks and track your portfolio in one place."}</p>
+            <p className="app-page-description">{segment === "FNO" ? "One contract verdict, with trend, time decay and volatility evidence." : "Research stocks with a verdict-first view of price, risk and technical evidence."}</p>
           </div>
           <span className="app-status"><span className={`size-1.5 rounded-full ${connected ? "bg-positive" : "bg-muted"}`} />{connected ? "Kite connected" : "Awaiting Kite connection"}</span>
         </div>
         {sessionExpired && <p role="alert" className="rounded-xl border border-negative/25 bg-negative/5 px-5 py-3 text-sm text-negative">Your Kite session has expired. Connect again to reload your portfolio and market data.</p>}
         {initialSelectionError && <p role="alert" className="text-sm text-negative">{initialSelectionError}</p>}
-        <div className="grid items-start gap-5 2xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
         <div className="min-w-0">{connected
           ? <LiveStockAnalysis key={`${segment}:${initialSelection?.symbol ?? ""}:${initialSelection?.exchange ?? ""}:${initialSelection?.mode ?? ""}`}
             segment={segment} initialSelection={initialSelection} onSessionExpired={onSessionExpired}
@@ -64,9 +62,7 @@ export function Dashboard({ terminalExpiresAt, segment = "CASH", initialSelectio
               <span className="mt-5 inline-flex items-center gap-1.5 text-xs text-muted"><Icon name="shield" className="size-3.5" />No sample prices. Your decisions, real data.</span>
             </div>
           </section>}</div>
-        <KitePortfolio connected={connected} onSessionExpired={onSessionExpired} />
-        </div>
-        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-[10px] text-muted"><p className="flex items-center gap-1.5"><Icon name="bolt" className="size-3 text-accent" /><span className="font-medium text-foreground">TradeTerminal</span><span className="mx-1">/</span>Kite portfolio &amp; market data</p><p>Kite snapshots · technicalindicators · Not investment advice</p></footer>
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-[10px] text-muted"><p className="flex items-center gap-1.5"><Icon name="bolt" className="size-3 text-accent" /><span className="font-medium text-foreground">TradeTerminal</span><span className="mx-1">/</span>Kite market data</p><p>Kite snapshots · technicalindicators · Not investment advice</p></footer>
       </main>
       <PaperTrading key={`${segment}:${connected ? "paper-connected" : "paper-disconnected"}`}
         connected={connected} segment={segment} onSessionExpired={onSessionExpired}

@@ -167,10 +167,7 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
     return () => { clearTimeout(timeout); controller.abort(); };
   }, [valid, normalized, exchange, interval, segment, contract, key, autoRefresh, onSessionExpired]);
 
-  return (
-    <div className="market-workspace min-w-0 space-y-5">
-      <div aria-label="Selected stock analysis">
-      <StockOverview
+  const overview = <StockOverview
         data={displayData} symbol={symbol} exchange={exchange} mode={mode} interval={interval}
         onIntervalChange={value => { setInterval(value); setRevision(current => current + 1); }} loading={loading} segment={segment}
         contract={contract} onContractChange={chooseContract}
@@ -192,8 +189,18 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
         }}
         onRefresh={() => setRevision((value) => value + 1)}
         onSessionExpired={onSessionExpired}
-      />
-      </div>
+      />;
+  const optionWorkspace = segment === "FNO" && contract && contract.instrumentType !== "FUT";
+
+  return (
+    <div className="market-workspace min-w-0 space-y-4">
+      {optionWorkspace ? <OptionAnalytics key={JSON.stringify(contract)} instrument={contract}
+        data={displayData} historyData={data ?? undefined} mode={mode} onSessionExpired={onSessionExpired}
+        overview={overview} />
+        : <div className={`grid items-start gap-4 ${valid ? "lg:grid-cols-2" : ""}`} aria-label="Selected instrument and verdict">
+          <div className="min-w-0 lg:order-first">{overview}</div>
+          {valid && <div className="order-first min-w-0" aria-label="Primary contract verdict">{technicalSummary}</div>}
+        </div>}
       {pendingContract && (restoreError ? <div className="space-y-2">
         <p role="alert" className="text-sm text-negative">{restoreError}</p>
         <Button type="button" className="secondary-button text-xs" onClick={() => { setRestoreError(null); setRevision(value => value + 1); }}>Retry linked contract</Button>
@@ -217,7 +224,7 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
         {refreshCurrent?.error && <p role="alert" className="w-full break-words text-negative">Snapshot refresh failed: {refreshCurrent.error} Last successful snapshot shown.</p>}
       </div>}
       {valid && <>
-        <ShortTermPriceScenarios data={forecastData} loading={!forecastCurrent} error={forecastCurrent?.error} />
+        <ShortTermPriceScenarios data={forecastData} loading={!forecastCurrent} error={forecastCurrent?.error} collapsed />
         {segment === "CASH" && <PriceActionConfluence key={JSON.stringify([normalized, exchange, segment])} data={forecastData} mode={mode}
           loading={!forecastCurrent} error={forecastCurrent?.error} onSessionExpired={onSessionExpired} />}
       </>}
@@ -232,14 +239,10 @@ export function LiveStockAnalysis({ onSessionExpired, segment, initialSelection,
         <p className="mt-2">Only complete OHLC prices are used; missing prices are not filled. Missing volume is not zero. Price-based indicators remain available, but session VWAP cannot confirm after missing volume until the next IST session.</p>
       </details>}
       {data && !data.candles.length && <p role="status" className="text-xs text-warning">No candle history. The quote is available, but indicators cannot confirm a setup.</p>}
-      {segment === "FNO" && contract && contract.instrumentType !== "FUT" && <OptionAnalytics key={JSON.stringify(contract)} instrument={contract}
-        data={displayData} historyData={data ?? undefined} mode={mode} onSessionExpired={onSessionExpired} />}
-      {valid && !(segment === "FNO" && contract && contract.instrumentType !== "FUT") && technicalSummary}
-      {data && <IndicatorPanel data={data} mode={mode} referencePrice={displayData?.quote.price} />}
+      {data && !optionWorkspace && <IndicatorPanel data={data} mode={mode} referencePrice={displayData?.quote.price} />}
       {valid && <div className="space-y-3">
       <details className="workspace-details"><summary>Charts &amp; advanced analysis</summary>
       <div className="mt-3 space-y-3">
-      {segment === "FNO" && contract && contract.instrumentType !== "FUT" && technicalSummary}
       <div className="grid min-w-0 gap-3 md:grid-cols-2">
       <details className="workspace-details"><summary>Price chart &amp; timeframe</summary>
         <div className="mt-3"><PriceChart data={data} interval={interval} onInterval={(value) => { setInterval(value); setRevision((current) => current + 1); }} /></div>
