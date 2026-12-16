@@ -313,8 +313,11 @@ same-day and at most 60 seconds old, rounded to paise, during weekday
 09:15-15:30 IST sessions. Fresh quotes are still required on exchange holidays;
 no holiday calendar is inferred.
 
-The paper form defaults to a 2% target and 5% stop-loss from the current live
-price, rounded to the instrument's tick size. BUY uses a target above and stop
+The paper form keeps CASH defaults at a 2% target and 5% stop-loss. F&O bought
+options use a 20% target and 10% stop on **premium**, while futures use a 1%
+target and 0.5% stop on **contract price**. These editable F&O paper-test
+assumptions are not optimized or guaranteed; saved orders are unchanged.
+Levels use the current live price, rounded to the instrument's tick size. BUY uses a target above and stop
 below the current price; SELL reverses these directions. The inputs show BUY
 defaults, with SELL defaults displayed underneath. Untouched defaults update
 with the live price and use the submitted side; manually edited prices are
@@ -546,6 +549,23 @@ the popup restores the current page selection; paper-only edits do not change
 the page analysis. A different contract/product resets the F&O entry form to
 one whole lot and clears old order prices; no contract is guessed if none is
 selected on the page.
+
+The ticket's **F&O timing and risk guide** updates with the terminal clock.
+Its unvalidated planning windows (IST) are: observe 09:15-09:30, review confirmed
+setups 09:30-11:30, and be selective 11:30-14:30. Avoid fresh intraday entries
+after 14:30 and plan to close by 15:15 or the broker's earlier cutoff. This is
+advisory only: the existing 15:20 MIS entry/square-off cutoff is unchanged.
+Exit at the saved target/stop or setup invalidation rather than waiting for the
+clock. NRML carry-forward has separate overnight/expiry cautions and is not
+subject to the suggested daily exit time. Holidays/special sessions are unverified.
+There is no universally best time or percentage. Review volatility, liquidity,
+closed-candle confirmation, fees and tick rounding; aim for at least 2:1 gross
+reward/risk. Size whole lots to the existing advisory 0.5% equity per-trade loss
+budget including costs, skip if one lot exceeds it, and pause at the 1.5% daily
+loss guideline. A premium stop percentage is not an account-loss percentage.
+Stops do not guarantee fills; bought options can lose all premium and futures
+losses can exceed margin. Browser-only exits still require connected automation
+and fresh quotes.
 
 The paper action guide separates direction from execution: buying CE expresses
 a bullish view; buying PE expresses a bearish view. Both open via BUY, while
@@ -828,10 +848,14 @@ The terminal no longer offers saved-scenario controls, monitoring or notificatio
 Previously saved browser records are not deleted, but are no longer loaded or
 processed. Scenario ranges are not calibrated forecasts or guaranteed prices.
 
-The verdict-first workspace keeps stock/mode selection, LTP, day change and
-trade/snapshot times above the decision. Verdict, directional percentages and
-reference levels stay visible. Options lead with the option-aware verdict and
-gross expiry probability; the separate technical signal is expandable.
+Both stock and F&O pages omit the holdings/portfolio sidebar and its holding
+verdicts. Paper positions remain available in the paper-trading popup; the
+read-only portfolio APIs are unchanged. The selected instrument has one primary
+verdict beside selection/quote controls on desktop, above them on mobile.
+Verdict, directional percentages and reference levels stay visible in the first
+fold. Short-term scenarios are collapsed below the decision. Options lead with
+one option-aware verdict; technical direction remains supporting evidence, not
+a second verdict card.
 F&O technical cards use a numbered, safety-first review order: ATR risk sizing,
 then VWAP for MIS, EMA20/50, SuperTrend, RSI and MACD. NRML puts optional VWAP
 context last. All required checks remain mandatory; these numbers are display
@@ -843,7 +867,15 @@ The main options verdict also shows expiry, theta, model IV, vega, delta and gam
 in a visible priority risk summary before expiry POP. Model values remain
 unavailable when live inputs fail validation; only listed expiry is independent
 of prices. These are long-option, per-unit model sensitivities, not trade signals.
-Full Greeks, including rho, and model inputs remain in the detailed section.
+Time value and theta as a percentage of current premium add decay context.
+Greeks/IV metrics and premium-candle indicators share one evidence row on wide
+screens and stack on mobile. Strategy lenses explain trend/momentum, unchanged-
+spot theta resilience, a 1-percentage-point IV-down stress, and favorable delta/
+gamma target reach using the existing model checks and scenario prices.
+They do not introduce independent recommendations or multi-leg strategies.
+Missing inputs show UNAVAILABLE; no IV rank/percentile or volatility edge is
+claimed without historical IV. Full Greeks, including rho, model inputs and
+gross expiry probability remain in the collapsed detailed section.
 Technical indicators remain visible as compact value-and-signal cards.
 Charts, model inputs, the full Greeks table and detailed explanations
 are collapsed by default on desktop and mobile.
@@ -1285,8 +1317,8 @@ stored by these timers, and they make no API or order calls.
 
 Open **Futures & options** in the header to visit the authenticated `/fno` page.
 The main `/` workspace is for CASH stocks; the market-segment dropdown has been
-removed. Both pages retain the shared Kite connection, portfolio bar and account
-controls. Contract analysis, charts, technical/AI setups, cost calculations and
+removed. Both pages retain the shared Kite connection and account controls,
+without a holdings/portfolio sidebar. Contract analysis, charts, technical/AI setups, cost calculations and
 reviewed F&O order submission live on `/fno`. Its Paper trading popup supports
 futures and bought options using the shared practice account. Use **Stocks** in
 the header to return to the stock workspace.

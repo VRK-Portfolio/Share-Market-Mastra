@@ -3,6 +3,7 @@
 import { Button, Input } from "../ui/controls";
 
 import { useEffect, useId, useState } from "react";
+import type { ReactNode } from "react";
 import { z } from "zod";
 import { fnoInstrumentSchema } from "../../lib/broker/instrument-schemas";
 import type { FnoInstrument } from "../../lib/broker/instrument-schemas";
@@ -21,6 +22,7 @@ import { VerdictDuration } from "./verdict-duration";
 import { verdictTimingContext } from "../../lib/market/verdict-duration";
 import { TradeTiming } from "./trade-timing";
 import type { PaperReferencePlan } from "./paper-order-form";
+import { IndicatorPanel } from "./indicator-panel";
 
 type Snapshot = z.infer<typeof optionUnderlyingSnapshotSchema>;
 const precise = (value: number) => value.toLocaleString("en-IN", { maximumFractionDigits: 6 });
@@ -28,12 +30,13 @@ const asOf = (time: number | null | undefined) => time == null ? "unavailable"
   : new Date(time).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" });
 const numeric = (value: string) => value.trim() ? Number(value) : NaN;
 
-export function OptionAnalytics({ instrument, data, mode, onSessionExpired, paper = false, historyData, holdingEntryPrice, onReferencePlanChange }: {
+export function OptionAnalytics({ instrument, data, mode, onSessionExpired, paper = false, historyData, holdingEntryPrice, onReferencePlanChange, overview }: {
   instrument: FnoInstrument; data: MarketAnalysis | null; mode: AnalysisMode; onSessionExpired: () => void;
   paper?: boolean;
   historyData?: MarketAnalysis;
   holdingEntryPrice?: number;
   onReferencePlanChange?: (plan: PaperReferencePlan) => void;
+  overview?: ReactNode;
 }) {
   const titleId = useId();
   const Heading = paper ? "h4" : "h2";
@@ -145,12 +148,35 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired, pape
       note: "Premium change per +Rs1 spot. Long CE is positive; long PE is negative. Not profit odds." },
     { label: "Gamma", value: analytics ? precise(analytics.gamma) : "--",
       note: "Delta change per +Rs1 spot; captures changing spot sensitivity, not a trade signal." },
+    { label: "Time value / premium", value: analytics ? `${money(analytics.extrinsic)} / ${money(data?.quote.price)}` : "--",
+      note: "Premium minus spot intrinsic value. Time value is exposed to decay and changing IV." },
+    { label: "Theta / premium / day", value: analytics && data && data.quote.price > 0
+      ? `${decimal(analytics.theta / data.quote.price * 100)}%` : "--",
+      note: "Local calendar-day sensitivity as a share of current premium, not a forecast of tomorrow's loss." },
+  ];
+  const strategyLenses = [
+    { label: "Trend & momentum", status: verdict?.checks.find(check => check.label === "Technical BUY")?.status ??
+        (verdict?.exitOnly ? "PASS" : "UNAVAILABLE"),
+      detail: verdict?.exitOnly ? "Bearish premium trend: exit owned options only, not option writing."
+        : "Premium-candle EMA, VWAP, SuperTrend, RSI and MACD must agree. A rising PE premium can accompany falling spot." },
+    ...(["decay", "iv", "favorable"] as const).map(id => {
+      const scenario = verdict?.scenarios.find(item => item.id === id);
+      const check = scenario && verdict?.checks.find(item => item.label === scenario.label);
+      return {
+        label: id === "decay" ? "Theta / time-decay resilience" : id === "iv" ? "IV / volatility-crush resilience" : "Delta / gamma target reach",
+        status: check?.status ?? "UNAVAILABLE",
+        detail: scenario ? `Modeled premium ${money(scenario.premium)} ${id === "favorable" ? `vs target ${money(verdict?.target)}` : `vs stop ${money(verdict?.stopLoss)}`}. ${check?.detail ?? "No confirmed technical BUY plan to assess."}`
+          : id === "decay" ? "Reprice at unchanged spot and IV over the selected holding horizon."
+            : id === "iv" ? "Reprice with unchanged spot, time decay and a 1 percentage-point fall in IV."
+              : "Reprice a favorable hypothetical spot move; not a forecast or profit probability.",
+      };
+    }),
   ];
   const ProbabilityContainer = paper ? "details" : "div";
   const SignalContainer = paper ? "details" : "div";
   const PlanContainer = paper ? "details" : "div";
-  const ModelContainer = paper ? "details" : "div";
-  return <section className="panel min-w-0 p-4" aria-labelledby={titleId}>
+  const ModelContainer = paper || overview ? "details" : "div";
+  return <section className={overview ? "min-w-0 space-y-4" : "panel min-w-0 p-4"} aria-labelledby={titleId}>
     <div className="flex flex-wrap items-start justify-between gap-2">
       {!paper && <div>
         <Heading id={titleId} className="text-sm font-semibold">{paper ? "Paper verdict" : "Option verdict"}</Heading>
@@ -164,7 +190,10 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired, pape
       <span className="text-muted"> · {asOf(spotTime)} IST · Premium {money(data?.quote.price)}</span></p>}
     {current?.error && <p role="alert" className="mt-2 break-words text-xs text-negative">Underlying snapshot: {current.error}</p>}
     {live.error && <div role="alert" className="mt-2 text-xs text-warning">{live.error} <Button type="button" className="underline" onClick={live.reconnect}>Reconnect underlying</Button></div>}
-    {data && verdict && <section className="mt-3 rounded-xl border border-line p-3" aria-label="Option-aware verdict">
+    <div className={overview ? "grid items-start gap-4 lg:grid-cols-2" : "contents"} aria-label="Selected option and verdict">
+    {overview && <div className="min-w-0 lg:order-first">{overview}</div>}
+    <div className={overview ? "panel order-first min-w-0 p-4" : "contents"}>
+    {data && verdict ? <section className={overview ? "rounded-xl border border-line p-3" : "mt-3 rounded-xl border border-line p-3"} aria-label="Option-aware verdict">
       <div className="grid grid-cols-2 gap-3">
         <div>{!paper && <p className="text-[11px] text-muted">Option-aware · {mode}</p>}
           <Subheading className={`mt-1 break-words text-3xl font-semibold tracking-tight ${verdict.decision === "BUY" ? "text-positive" : verdict.exitOnly ? "text-negative" : "text-warning"}`}>
@@ -174,12 +203,12 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired, pape
       </div>
       <PlanContainer className={paper ? "mt-2 text-[11px]" : "contents"}>
       {paper && <summary className="cursor-pointer">Entry {money(verdict.decision === "BUY" ? technicalPlan?.entryPrice : null)} · Exit {money(verdict.decision === "BUY" ? verdict.target : null)}</summary>}
-      {technicalPlan && <TradeTiming data={data} historyData={historyData} now={now} compact={paper}
+      {technicalPlan && <TradeTiming data={data} historyData={historyData} now={now} compact={paper || !!overview}
         plan={verdict.decision === "BUY" ? technicalPlan : { ...technicalPlan, entryPrice: null, stopLoss: null, targetPrices: [] }}
         entryAllowed={verdict.decision === "BUY"} holdingEntryPrice={holdingEntryPrice}
         exitNow={holdingEntryPrice !== undefined && verdict.exitOnly} />}
       </PlanContainer>
-      {!verdict.dataReady && <p role="status" className="mt-2 break-words text-xs text-warning">{paper ? "HOLD · required data/model unavailable." : verdict.summary}</p>}
+      {(!verdict.dataReady || overview) && <p role="status" className="mt-2 break-words text-xs text-warning">{paper ? "HOLD · required data/model unavailable." : verdict.summary}</p>}
       <SignalContainer className={paper ? "mt-2 text-xs" : "contents"}>
       {paper && <summary className="cursor-pointer">Signal details</summary>}
       {balance && <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold" aria-label="Option directional balance">
@@ -209,13 +238,14 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired, pape
         <p className="mt-2 text-[11px] text-muted">Live LTP and model assumptions drive this advisory verdict; edited entry cost/lots do not. It does not change technical rules, paper-order permissions or existing-position exits.</p>
       </details>
       </SignalContainer>
-    </section>}
-    <ModelContainer className={paper ? "mt-2 text-xs" : "contents"}>
-    {paper && <summary className="cursor-pointer">Probability, Greeks &amp; model</summary>}
-    {!paper && <section className="mt-3 rounded-xl border border-line p-3" aria-label="Priority option-risk metrics">
-      <Subheading className="text-sm font-semibold">Priority option-risk metrics</Subheading>
+    </section> : <p role="status" className="text-sm text-warning">Waiting for the selected option quote. No verdict is available.</p>}
+    </div>
+    </div>
+    <div className={overview ? "grid items-start gap-4 xl:grid-cols-2" : "contents"} aria-label="Options risk and indicator evidence">
+    {!paper && <section className={overview ? "panel p-4" : "mt-3 rounded-xl border border-line p-3"} aria-label="Priority option-risk metrics">
+      <Subheading className="text-sm font-semibold">Greeks, IV &amp; strategy lenses</Subheading>
       <p className="mt-1 text-[11px] text-muted">Review expiry and decay, then IV sensitivity and spot exposure. Display order is not a signal weighting. All values are for a long option, per unit, using the model assumptions below.</p>
-      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {priorityMetrics.map((metric, index) => <article key={metric.label} className="min-w-0 rounded-lg border border-line bg-inset p-2">
           <p className="text-[10px] font-semibold text-accent">Priority {index + 1}</p>
           <h4 className="mt-1 text-[11px] text-muted">{metric.label}</h4>
@@ -227,7 +257,21 @@ export function OptionAnalytics({ instrument, data, mode, onSessionExpired, pape
       {Number.isFinite(daysToExpiry) && daysToExpiry > 0 && daysToExpiry <= 1 &&
         <p className="mt-2 text-[11px] text-warning">Less than one calendar day to expiry. Review time decay, changing delta and exit liquidity; a stop does not guarantee its fill price.</p>}
       <p className="mt-2 text-[11px] text-muted">IV and Greeks are estimates, not broker values or BUY/SELL instructions. Rho and the full scenario checks remain in the detailed model below.</p>
+      <div className="mt-3 border-t border-line pt-3" aria-label="Option strategy explanations">
+        <p className="text-[11px] text-muted">Strategy lenses explain the existing option-aware checks, not independent recommendations or multi-leg strategies.</p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">{strategyLenses.map(lens => <article key={lens.label} className="rounded-lg border border-line p-2">
+          <h4 className="text-xs font-semibold">{lens.label}</h4>
+          <p className={`mt-1 text-[10px] font-semibold ${lens.status === "PASS" ? "text-positive" : "text-warning"}`}>{lens.status}</p>
+          <p className="mt-1 text-[11px] text-muted">{lens.detail}</p>
+        </article>)}</div>
+        <p className="mt-2 text-[10px] text-muted">No IV rank/percentile or volatility edge is claimed without comparable historical IV.
+          High IV alone is not a SELL signal. Scenarios are gross of costs, hypothetical and unbacktested.</p>
+      </div>
     </section>}
+    {overview && data && <IndicatorPanel data={data} mode={mode} referencePrice={data.quote.price} />}
+    </div>
+    <ModelContainer className={paper ? "mt-2 text-xs" : overview ? "workspace-details" : "contents"}>
+    {(paper || overview) && <summary className="cursor-pointer">Probability, scenarios &amp; model assumptions</summary>}
     <ProbabilityContainer className={paper ? "mt-2 text-xs" : "contents"}>
     {paper && <summary className="cursor-pointer">Expiry profit probability</summary>}
     <section className="mt-3 rounded-xl border border-line p-3" aria-label="Expiry profit probability">

@@ -8,18 +8,20 @@ import type { PaperAccount, PaperInstruction, PaperQuote } from "../../lib/marke
 import type { FnoInstrument } from "../../lib/broker/instrument-schemas";
 import { paperSegment } from "../../lib/market/paper-instruments";
 import { paperCharges } from "../../lib/market/paper-costs";
-import { paperDefaultProtection } from "../../lib/market/paper-orders";
+import { paperDefaultProtection, paperProtectionDefaults } from "../../lib/market/paper-orders";
+import { fnoIntradayTiming } from "../../lib/market/market-session";
 import { TradingInstrumentSelection } from "./trading-instrument-selection";
 import { money } from "./format";
 
 export type PaperSelection = { symbol: string; exchange: "NSE" | "BSE"; product: "MIS" | "CNC" | "NRML"; segment?: "CASH" | "FNO"; instrument?: FnoInstrument };
 export type PaperReferencePlan = { entryPrice: number | null; exitPrice: number | null };
 
-export function PaperOrderForm({ selection, onSelection, quote, unavailable, disabled, busy, disabledReason, submitError, submitMessage, submit, onSessionExpired, account }: {
+export function PaperOrderForm({ selection, onSelection, quote, unavailable, disabled, busy, disabledReason, submitError, submitMessage, submit, onSessionExpired, account, now = null }: {
   selection: PaperSelection; onSelection: (value: PaperSelection) => void; quote: PaperQuote | null;
   unavailable: string | null; disabled: boolean; busy: boolean; disabledReason: string | null;
   submitError: string; submitMessage: string; submit: (instruction: PaperInstruction) => Promise<boolean>;
   onSessionExpired: () => void; account: PaperAccount | null;
+  now?: number | null;
 }) {
   const lotSize = selection.instrument?.lotSize ?? 1;
   const segment = paperSegment(selection);
@@ -37,8 +39,10 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
   const holding = account?.positions.find(position => positionKey(position) === key);
   const option = selection.instrument?.instrumentType === "CE" || selection.instrument?.instrumentType === "PE";
   const sellUnavailable = option && !(holding && holding.quantity > 0);
-  const buyProtection = paperDefaultProtection(!unavailable ? quote?.price : undefined, "BUY", selection.instrument?.tickSize);
-  const sellProtection = paperDefaultProtection(!unavailable ? quote?.price : undefined, "SELL", selection.instrument?.tickSize);
+  const defaults = paperProtectionDefaults(selection.instrument?.instrumentType);
+  const buyProtection = paperDefaultProtection(!unavailable ? quote?.price : undefined, "BUY", selection.instrument?.tickSize, selection.instrument?.instrumentType);
+  const sellProtection = paperDefaultProtection(!unavailable ? quote?.price : undefined, "SELL", selection.instrument?.tickSize, selection.instrument?.instrumentType);
+  const timing = now === null ? null : fnoIntradayTiming(now);
   const units = Number(draft.quantity);
   const notional = quote ? Math.round(quote.price * 100) * units : null;
   const orderValue = !unavailable && selection.symbol && (segment !== "FNO" || selection.instrument) &&
@@ -106,6 +110,25 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
       <span>Market order{selection.instrument ? ` · Lot ${lotSize}` : ""}</span>
       <span className="font-mono">{quote ? `Price ${money(quote.price)}` : selection.symbol ? "Waiting for price" : "--"}</span>
     </div>
+    {segment === "FNO" && <section aria-label="F&O timing and risk guide" className="rounded-lg border border-line p-2 text-[11px]">
+      <p role="status" className="text-warning">{selection.product === "MIS"
+        ? timing ? `${timing.title}: ${timing.reason}` : "Checking intraday timing..."
+        : "Carry-forward (NRML): intraday exit times are not mandatory. Recheck overnight gap risk and expiry; a stop cannot protect you while the market is closed."}</p>
+      <details className="mt-2">
+        <summary className="cursor-pointer">Entry / exit windows and risk plan (IST)</summary>
+        <p className="mt-2">Observe 09:15-09:30; review confirmed setups 09:30-11:30; be selective 11:30-14:30.
+          Avoid fresh intraday entries after 14:30; plan intraday exits by 15:15 or your broker&apos;s earlier cutoff.</p>
+        <p className="mt-2">Exit when the saved target or stop is reached, or the setup fails; do not wait for the clock.
+          Do not widen a stop or average down to recover losses. Expiry-day premiums can move sharply or decay quickly.</p>
+        <p className="mt-2">No universally best time or optimal percentage. These are unvalidated paper-test starting points,
+          not entry approval. Adjust stops to volatility and the setup&apos;s invalidation level, then size in whole lots.
+          Aim for at least 2:1 gross reward/risk; fees and tick rounding reduce it.</p>
+        <p className="mt-2">Keep planned loss including fees within 0.5% of account equity per trade and pause at the 1.5% daily loss guideline.
+          These are advisory, not enforced. Skip if one lot exceeds your budget; 10% premium loss is not 10% account loss.</p>
+        <p className="mt-2">Stops are not guaranteed fills. Bought options can lose the entire premium; futures losses can exceed margin.
+          Automatic exits need an open, connected terminal and fresh quotes. Holidays and special sessions are not verified.</p>
+      </details>
+    </section>}
     <div className="paper-form-grid">
       <NumberField id="paper-quantity" label={segment === "FNO" ? "Units" : "Quantity"} aria-label="Paper quantity"
         minValue={lotSize} step={lotSize} isRequired formatOptions={{ useGrouping: false, maximumFractionDigits: 0 }}
@@ -122,8 +145,9 @@ export function PaperOrderForm({ selection, onSelection, quote, unavailable, dis
         <span className="text-[10px] text-muted">Optional</span>
       </div>
       {protect && <>
-        <p className="text-[11px] text-muted">Defaults: 2% target, 5% stop-loss from the current price, rounded to the nearest tick.
+        <p className="text-[11px] text-muted">Defaults: {defaults.targetPercent}% target, {defaults.stopPercent}% stop-loss from the current {defaults.basis}, rounded to the nearest tick.
           {" "}BUY levels are shown below; edited prices apply as entered for either side.</p>
+        {segment === "FNO" && <p className="text-[11px] text-warning">Editable paper-test assumptions, not optimized or guaranteed. Saved orders are unchanged.</p>}
         <div className="paper-form-grid">
           {priceField("Target price (INR)", "target")}{priceField("Stop-loss price (INR)", "stop")}
         </div>

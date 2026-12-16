@@ -9,6 +9,7 @@ import {
 } from "../src/lib/market/paper-orders.ts";
 import { paperTradeHistory } from "../src/lib/market/paper-history.ts";
 import { paperExecutionPrice } from "../src/lib/market/paper-costs.ts";
+import { fnoIntradayTiming } from "../src/lib/market/market-session.ts";
 
 const now = Date.parse("2026-11-17T10:30:00+05:30");
 const quote = { symbol: "ADANIPORTS", exchange: "NSE", segment: "CASH", product: "MIS", price: 100, tradeTime: now };
@@ -29,6 +30,38 @@ test("paper protection defaults put the target 2% and stop 5% on the correct sid
   for (const tick of [0, -0.05, NaN, Infinity, 0.001, 10]) {
     assert.equal(paperDefaultProtection(1, "SELL", tick), null);
   }
+});
+
+test("F&O protection uses premium or futures-price percentages with directional tick rounding", () => {
+  for (const type of ["CE", "PE"]) {
+    assert.deepEqual(paperDefaultProtection(100, "BUY", 0.05, type), { targetPrice: 120, stopPrice: 90 });
+    assert.deepEqual(paperDefaultProtection(123.45, "BUY", 0.05, type), { targetPrice: 148.15, stopPrice: 111.1 });
+  }
+  assert.deepEqual(paperDefaultProtection(25000, "BUY", 0.05, "FUT"), { targetPrice: 25250, stopPrice: 24875 });
+  assert.deepEqual(paperDefaultProtection(25000, "SELL", 0.05, "FUT"), { targetPrice: 24750, stopPrice: 25125 });
+  assert.equal(paperDefaultProtection(1, "BUY", 1, "FUT"), null);
+  assert.equal(paperDefaultProtection(0.01, "BUY", 0.05, "CE"), null);
+});
+
+test("F&O timing advisories change at IST boundaries without treating the clock as entry approval", () => {
+  for (const [time, title] of [
+    ["09:14:59", "Outside regular trading"],
+    ["09:15:00", "Observe the opening range"],
+    ["09:29:59", "Observe the opening range"],
+    ["09:30:00", "Review confirmed setups"],
+    ["11:29:59", "Review confirmed setups"],
+    ["11:30:00", "Be selective; do not chase"],
+    ["14:29:59", "Be selective; do not chase"],
+    ["14:30:00", "Avoid fresh intraday entries"],
+    ["15:14:59", "Avoid fresh intraday entries"],
+    ["15:15:00", "Planned intraday exit time reached"],
+    ["15:20:00", "Planned intraday exit time reached"],
+    ["15:30:00", "Outside regular trading"],
+  ]) {
+    assert.equal(fnoIntradayTiming(Date.parse(`2026-11-17T${time}+05:30`)).title, title, time);
+  }
+  assert.equal(fnoIntradayTiming(Date.parse("2026-11-21T10:00:00+05:30")).title, "Outside regular trading");
+  assert.match(fnoIntradayTiming(now).reason, /clock alone is not an entry signal/);
 });
 
 test("pending limits reserve cash, fill only at the limit or better, and release unused reservation", () => {

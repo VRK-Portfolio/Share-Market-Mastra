@@ -173,7 +173,7 @@ export function PaperTrading({ connected, onSessionExpired, segment = "CASH", wo
             <Tabs.Panel id="trade" shouldForceMount className="paper-view">
               <PaperOrderForm key={segment === "FNO" ? workspaceSelection ? positionKey(workspaceSelection) : "FNO" : "CASH"}
                 selection={selection} onSelection={setSelection} quote={quote} unavailable={unavailable}
-                account={account} busy={paper.busy} submitError={paper.error} submitMessage={paper.message}
+                account={account} now={now} busy={paper.busy} submitError={paper.error} submitMessage={paper.message}
                 disabledReason={!connected ? "Connect Kite to paper trade." : paper.busy ? "Updating paper account."
                   : !paper.canTrade || !account ? paper.error || "Waiting for paper account sync." : null}
                 disabled={!connected || paper.busy || !paper.canTrade || !account} submit={submit} onSessionExpired={onSessionExpired} />

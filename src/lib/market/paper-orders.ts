@@ -10,14 +10,24 @@ import type { FnoInstrument } from "../broker/instrument-schemas.ts";
 const cents = (value: number) => Math.round(value * 100);
 const findPosition = (account: PaperAccount, order: Pick<PaperOrder, "symbol" | "exchange" | "product" | "segment">) =>
   account.positions.find((position) => positionKey(position) === positionKey(order));
-export function paperDefaultProtection(price: number | undefined, side: "BUY" | "SELL", tickSize = 0.01): PaperProtection | null {
+export function paperProtectionDefaults(instrumentType?: FnoInstrument["instrumentType"]) {
+  return instrumentType === "CE" || instrumentType === "PE"
+    ? { targetPercent: 20, stopPercent: 10, basis: "option premium" }
+    : instrumentType === "FUT"
+      ? { targetPercent: 1, stopPercent: 0.5, basis: "futures contract price" }
+      : { targetPercent: 2, stopPercent: 5, basis: "stock price" };
+}
+
+export function paperDefaultProtection(price: number | undefined, side: "BUY" | "SELL", tickSize = 0.01,
+  instrumentType?: FnoInstrument["instrumentType"]): PaperProtection | null {
   const entry = price === undefined ? NaN : cents(price);
   const tick = cents(tickSize);
   if (!Number.isFinite(price) || !Number.isSafeInteger(entry) || entry <= 0 ||
     !Number.isSafeInteger(tick) || tick <= 0 || Math.abs(tickSize * 100 - tick) > 1e-6) return null;
   const direction = side === "BUY" ? 1 : -1;
-  const target = Math.round(entry * (1 + direction * 0.02) / tick) * tick;
-  const stop = Math.round(entry * (1 - direction * 0.05) / tick) * tick;
+  const defaults = paperProtectionDefaults(instrumentType);
+  const target = Math.round(entry * (1 + direction * defaults.targetPercent / 100) / tick) * tick;
+  const stop = Math.round(entry * (1 - direction * defaults.stopPercent / 100) / tick) * tick;
   if (![target, stop].every(value => Number.isSafeInteger(value) && value > 0) ||
     direction * (target - entry) <= 0 || direction * (entry - stop) <= 0) return null;
   return { targetPrice: target / 100, stopPrice: stop / 100 };
